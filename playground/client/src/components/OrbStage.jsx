@@ -4,15 +4,15 @@ import '../site/orbStage.css';
 const TURN = 46;
 const WORDS = ['omnipresent', 'always there', 'chat', 'plan', 'image', 'text'];
 
-export const OrbStage = ({ version = '2.3.1' }) => {
+export const OrbStage = ({ version = '2.3.2' }) => {
   const step = TURN / WORDS.length;
 
   return (
-  <figure className="orb-stage" aria-label={`FloatGPT version ${version || '2.3.1'}`}>
+  <figure className="orb-stage" aria-label={`FloatGPT version ${version || '2.3.2'}`}>
     <div className="orb-deck">
       <div className="orb-spot" />
-      <img className="orb-plate orb-plate-dark" src={`/stage-dark.png?v=${version || '2.3.1'}`} alt="" />
-      <img className="orb-plate orb-plate-light" src={`/stage-light.png?v=${version || '2.3.1'}`} alt="" />
+      <img className="orb-plate orb-plate-dark" src={`/stage-dark.png?v=${version || '2.3.2'}`} alt="" />
+      <img className="orb-plate orb-plate-light" src={`/stage-light.png?v=${version || '2.3.2'}`} alt="" />
       <img className="orb-dial orb-dial-dark" src="/dial-dark.png" alt="" />
       <div className="orb-dial orb-dial-light">
         <img src="/dial-light.png" alt="" />
@@ -29,7 +29,7 @@ export const OrbStage = ({ version = '2.3.1' }) => {
         </div>
       </div>
     </div>
-    <figcaption>Version {version || '2.3.1'}</figcaption>
+    <figcaption>Version {version || '2.3.2'}</figcaption>
   </figure>
   );
 };

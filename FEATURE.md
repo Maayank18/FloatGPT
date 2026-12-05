@@ -2,13 +2,13 @@
   <img src="docs/logo.png" alt="FloatGPT Logo" width="550" />
   <br />
   <h1>FloatGPT — Feature & Capability Master Atlas</h1>
-  <p><b>Version 2.3.1 (Windows) • macOS build remains 2.1.2 • Comprehensive Architectural, System & Feature Specification</b></p>
+  <p><b>Version 2.3.2 (Windows) • macOS build remains 2.1.2 • Comprehensive Architectural, System & Feature Specification</b></p>
   <p><i>The Autonomous, Omnipotent OS Companion for Calm Execution, Deep Focus & Desktop Automation across Windows & macOS</i></p>
 </div>
 
 **2.3.1 (6 Nov 2026).** PreBrief executive pre-meeting briefing agent powered by Tavily 30-day temporal research, anti-crawler debris firewall, Flowtion multi-block PDF dossier engine with native dark-mode canvas rendering, Plan Panel 1-click execution, and FlowPing WhatsApp scheduling. Version 2.3.0 is the previous Windows build.
 
-## Current overlook (21 Nov 2026, still 2.3.1)
+## Current overlook (v2.3.2)
 
 The Windows version has not moved. The macOS installer remains 2.1.2 and stays off the public download page. Everything below is in the product now.
 
@@ -201,7 +201,7 @@ FloatGPT defaults to **Groq `GPT OSS 120B` (`openai/gpt-oss-120b`)**, with insta
 The public site is the download and the Guide. Playground chat and the API-key page are not linked from public navigation. API keys are entered in the orb Settings.
 * **Execution Telemetry**: Calculates completion rates, plan accuracy percentages, and peak productivity windows.
 * **Isolated Transcripts**: Website conversations remain isolated from the Desktop Orb. The two transcripts never overwrite each other.
-* **Download**: The Windows installer is 2.3.1. The macOS build remains 2.1.2 and is not shown on the site.
+* **Download**: The Windows installer is 2.3.2. The macOS build remains 2.1.2 and is not shown on the site.
 
 ---
 
@@ -240,6 +240,6 @@ The public site is the download and the Guide. Playground chat and the API-key p
 ---
 
 <div align="center">
-  <h3>FloatGPT v2.3.1 — PLAN. EXECUTE. RECOVER.</h3>
+  <h3>FloatGPT v2.3.2 — PLAN. EXECUTE. RECOVER.</h3>
   <p><i>Engineered for peak focus, deep work, and calm execution across macOS and Windows.</i></p>
 </div>

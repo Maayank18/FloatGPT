@@ -6,11 +6,12 @@ import { LOCAL_MODELS, ModelPick, setupCommands } from '../components/ModelPick'
 import { OrbStage } from '../components/OrbStage';
 import { SiteFooter } from '../site/SiteFooter';
 
-const WINDOWS_RELEASE = { tag: 'v2.3.1', version: '2.3.1', asset: 'FloatGPT.Setup.2.3.1.exe' };
+const WINDOWS_RELEASE = { tag: 'v2.3.2', version: '2.3.2', asset: 'FloatGPT.Setup.2.3.2.exe' };
 const MAC_RELEASE = { tag: 'v2.1.2', version: '2.1.2', asset: 'FloatGPT-2.1.2-arm64.dmg' };
 const USE_COMMAND = 'npm run dev';
 
 const EARLIER_RELEASES = [
+  { version: '2.3.1', date: 'Nov 14, 2026', note: 'PreBrief executive intelligence powered by Tavily, Flowtion multi-block PDF dossiers, and live rates/news support.' },
   { version: '2.3.0', date: 'Nov 6, 2026', note: 'Shipped Home utilities: WhatsApp messaging, shop price comparison, Flowtion local files and notes, and live feed tools.' },
   { version: '2.2.1', date: 'Oct 25, 2026', note: 'With no API key, chat runs Qwen 2.5 Coder 7B on this PC. A request can paste into the code editor without submitting, close the current browser tab, or explain the problem on the screen.' },
   { version: '2.2.0', date: 'Sep 30, 2026', note: 'Open an app, a Settings page, or a desktop file from chat. A question about the screen names the window behind the orb.' },

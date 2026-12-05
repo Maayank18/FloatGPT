@@ -73,14 +73,14 @@ export const ManualView = ({ onOpenDownload, onOpenKeys }) => {
         group: 'Get it running',
         nav: 'Windows app',
         title: 'Install the Windows app',
-        answer: 'Version 2.3.1 is the Windows installer for Windows 10 or 11, 64-bit. Download it, run it, and the orb opens.',
-        keywords: 'download exe setup installer windows version 2.3.1 floatgpt.setup keep smartscreen more info run anyway shortcut',
+        answer: 'Version 2.3.2 is the Windows installer for Windows 10 or 11, 64-bit. Download it, run it, and the orb opens.',
+        keywords: 'download exe setup installer windows version 2.3.2 floatgpt.setup keep smartscreen more info run anyway shortcut',
         body: (
           <ol className="space-y-3">
             <Step n="1">
               Click <button type="button" onClick={onOpenDownload} className="font-semibold text-text-primary underline decoration-card-border underline-offset-2 hover:text-accent">get the orb</button> in the top bar to open the installer page.
             </Step>
-            <Step n="2">Download <code className="text-text-primary">FloatGPT.Setup.2.3.1.exe</code> (~100 MB) for Windows 10 or 11 (64-bit).</Step>
+            <Step n="2">Download <code className="text-text-primary">FloatGPT.Setup.2.3.2.exe</code> (~100 MB) for Windows 10 or 11 (64-bit).</Step>
             <Step n="3">If your browser asks to confirm the file, click <strong className="font-semibold text-text-primary">Keep</strong> (or <em>Keep anyway</em>) to allow the download.</Step>
             <Step n="4">Run the installer. If Windows SmartScreen asks for confirmation, choose <strong className="font-semibold text-text-primary">More info</strong>, then <strong className="font-semibold text-text-primary">Run anyway</strong>.</Step>
             <Step n="5">The floating desktop Orb launches automatically when installation finishes.</Step>
@@ -331,7 +331,7 @@ export const ManualView = ({ onOpenDownload, onOpenKeys }) => {
         group: 'Get it running',
         nav: 'Mac',
         title: 'Install on a Mac',
-        answer: 'The current Mac build is v2.1.2. v2.3.1 is Windows.',
+        answer: 'The current Mac build is v2.1.2. v2.3.2 is Windows.',
         keywords: 'macos mac dmg gatekeeper damaged xattr',
         body: (
           <div className="space-y-4">
@@ -403,7 +403,7 @@ export const ManualView = ({ onOpenDownload, onOpenKeys }) => {
   };
 
   const starts = [
-    { id: 'install', icon: DownloadCloud, title: 'Windows app', detail: 'Version 2.3.1 installer' },
+    { id: 'install', icon: DownloadCloud, title: 'Windows app', detail: 'Version 2.3.2 installer' },
     { id: 'prebrief', icon: Briefcase, title: 'PreBrief Agent', detail: 'Executive meeting dossiers' },
     { id: 'own-pc', icon: Terminal, title: 'Open source', detail: 'Local offline models' },
   ];
@@ -447,10 +447,10 @@ export const ManualView = ({ onOpenDownload, onOpenKeys }) => {
 
         <div className="w-full min-w-0 space-y-6">
           <header className="space-y-3">
-            <p className={`text-[12px] font-semibold uppercase tracking-wider ${creative ? 'text-[#6b6860]' : 'text-text-muted'}`}>Version 2.3.1</p>
+            <p className={`text-[12px] font-semibold uppercase tracking-wider ${creative ? 'text-[#6b6860]' : 'text-text-muted'}`}>Version 2.3.2</p>
             <h1 className={`text-3xl font-bold tracking-tight ${creative ? 'font-display text-[#141414]' : 'font-semibold'}`}>Guide</h1>
             <p className={`max-w-2xl text-[15px] leading-relaxed ${creative ? 'text-[#3c3a36]' : 'text-text-secondary'}`}>
-              Two ways to get the orb: install Version 2.3.1 for Windows, or run the open-source copy on this PC. Home, WhatsApp, prices, and Flowtion work the same with Qwen or a cloud key. Use the list to jump, or search for one step.
+              Two ways to get the orb: install Version 2.3.2 for Windows, or run the open-source copy on this PC. Home, WhatsApp, InkSight, PreBrief, and Flowtion work the same with Qwen or a cloud key. Use the list to jump, or search for one step.
             </p>
             <label className={`flex items-center gap-2 px-3.5 py-3 transition-all ${
               creative 
