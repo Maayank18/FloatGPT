@@ -25,6 +25,33 @@ async function startServer() {
   const PORT = Number(process.env.FLOATGPT_PORT) || 3000;
 
   app.use(express.json({ limit: '50mb' }));
+
+  // CORS middleware must run BEFORE auth, account, stats, and AI routes so
+  // cross-origin requests and OPTIONS preflights always receive proper headers.
+  const ALLOWED_ORIGINS = new Set([
+    'http://localhost:3000',
+    'http://localhost:5173',
+    'http://localhost:5000',
+    'http://127.0.0.1:3000',
+    'http://127.0.0.1:5173',
+    'https://floatgpt.vercel.app'
+  ]);
+  const LOCAL_ORIGIN_RE = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+
+  app.use((req, res, next) => {
+    const origin = req.headers.origin;
+    if (!origin || ALLOWED_ORIGINS.has(origin) || LOCAL_ORIGIN_RE.test(origin) || origin.endsWith('.vercel.app')) {
+      res.header("Access-Control-Allow-Origin", origin || "*");
+      res.header("Access-Control-Allow-Credentials", "true");
+    }
+    res.header("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept, Authorization");
+    res.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+    if (req.method === 'OPTIONS') {
+      return res.sendStatus(200);
+    }
+    next();
+  });
+
   if (process.env.MONGODB_URI && process.env.JWT_SECRET) {
     mountAccountRoutes(app);
   } else {
@@ -41,6 +68,7 @@ async function startServer() {
           method: req.method,
           headers,
           body: hasBody ? JSON.stringify(req.body ?? {}) : undefined,
+          signal: AbortSignal.timeout(12000),
         });
         const text = await response.text();
         res.status(response.status);
@@ -92,30 +120,6 @@ async function startServer() {
     }
   });
 
-  // Strict CORS policy: Allow requests from local dev/desktop, Vercel, and Electron/no-origin clients
-  const ALLOWED_ORIGINS = [
-    'http://localhost:3000',
-    'http://localhost:5173',
-    'http://localhost:5000',
-    'http://127.0.0.1:3000',
-    'http://127.0.0.1:5173',
-    'https://floatgpt.vercel.app'
-  ];
-
-  app.use((req, res, next) => {
-    const origin = req.headers.origin;
-    if (!origin || ALLOWED_ORIGINS.includes(origin) || origin.endsWith('.vercel.app')) {
-      res.header("Access-Control-Allow-Origin", origin || "*");
-      res.header("Access-Control-Allow-Credentials", "true");
-    }
-    res.header("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept, Authorization");
-    res.header("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-    if (req.method === 'OPTIONS') {
-      return res.sendStatus(200);
-    }
-    next();
-  });
-
   app.get('/api/live', async (req, res) => {
     const query = cleanLiveQuery(String(req.query.q || ''));
     try {
@@ -157,7 +161,7 @@ async function startServer() {
 
   // Download Proxy Endpoint (Streams binary to client securely without CORS/redirect issues)
   // Dynamically resolves release tag from package.json
-  let releaseTag = 'v2.3.2';
+  let releaseTag = 'v2.3.3';
   try {
     const pkgRaw = await fs.readFile(path.join(process.cwd(), 'package.json'), 'utf-8');
     const pkg = JSON.parse(pkgRaw);

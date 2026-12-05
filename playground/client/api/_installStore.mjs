@@ -7,8 +7,11 @@ function database() {
   const uri = process.env.MONGODB_URI;
   if (!uri) throw new Error('MONGODB_URI is missing');
   if (!clientPromise) {
-    const client = new MongoClient(uri);
-    clientPromise = client.connect();
+    const client = new MongoClient(uri, { serverSelectionTimeoutMS: 5000 });
+    clientPromise = client.connect().catch((err) => {
+      clientPromise = null;
+      throw err;
+    });
   }
   return clientPromise.then((client) => client.db('floatgpt'));
 }

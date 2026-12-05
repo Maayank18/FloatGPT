@@ -6,11 +6,12 @@ import { LOCAL_MODELS, ModelPick, setupCommands } from '../components/ModelPick'
 import { OrbStage } from '../components/OrbStage';
 import { SiteFooter } from '../site/SiteFooter';
 
-const WINDOWS_RELEASE = { tag: 'v2.3.2', version: '2.3.2', asset: 'FloatGPT.Setup.2.3.2.exe' };
+const WINDOWS_RELEASE = { tag: 'v2.3.3', version: '2.3.3', asset: 'FloatGPT.Setup.2.3.3.exe' };
 const MAC_RELEASE = { tag: 'v2.1.2', version: '2.1.2', asset: 'FloatGPT-2.1.2-arm64.dmg' };
 const USE_COMMAND = 'npm run dev';
 
 const EARLIER_RELEASES = [
+  { version: '2.3.2', date: 'Dec 5, 2026', note: 'InkSight visual screen annotation (math graphs, architecture sketches, code snippets, Save to Notes), confidentiality guardrails, and cleaner Orb action menu.' },
   { version: '2.3.1', date: 'Nov 14, 2026', note: 'PreBrief executive intelligence powered by Tavily, Flowtion multi-block PDF dossiers, and live rates/news support.' },
   { version: '2.3.0', date: 'Nov 6, 2026', note: 'Shipped Home utilities: WhatsApp messaging, shop price comparison, Flowtion local files and notes, and live feed tools.' },
   { version: '2.2.1', date: 'Oct 25, 2026', note: 'With no API key, chat runs Qwen 2.5 Coder 7B on this PC. A request can paste into the code editor without submitting, close the current browser tab, or explain the problem on the screen.' },
@@ -369,7 +370,7 @@ export const DownloadView = ({ onOpenGuide, onOpenKeys }) => {
           </summary>
           <div className="border-t border-card-border px-5 pb-4 pt-4">
             <p className="text-[13px] leading-relaxed text-text-secondary">
-              PreBrief executive briefing agent powered by Tavily 30-day temporal research streams, anti-crawler debris firewall, Flowtion multi-block PDF dossier engine with native dark-mode canvas rendering, Plan Panel 1-click execution, and FlowPing WhatsApp scheduling.
+              InkSight precision underline isolation, math graphs, hand-drawn architecture sketches, and 1-click Save to Notes; strengthened privacy and prompt confidentiality guardrails; cleaner non-overlapping Orb menu; and hardened Google and email sign-in reliability across Desktop Orb, localhost, and Vercel.
             </p>
             {SHOW_MACOS_ON_SITE && (
               <p className="mt-3 text-[13px] leading-relaxed text-text-secondary">The Mac installer stays on {MAC_RELEASE.version}.</p>

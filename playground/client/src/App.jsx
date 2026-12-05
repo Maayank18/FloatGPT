@@ -138,12 +138,12 @@ function App() {
 
   React.useEffect(() => {
     let live = true;
-    firebaseSignOut(auth).catch(() => {});
     restoreAccountSession()
       .then(async (currentUser) => {
         if (!live) return;
         setUser(currentUser);
         if (!currentUser) {
+          firebaseSignOut(auth).catch(() => {});
           setGlobalState(null);
           return;
         }

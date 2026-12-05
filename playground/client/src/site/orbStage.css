@@ -135,6 +135,31 @@
   text-transform: uppercase;
 }
 
+.orb-plate-version {
+  position: absolute;
+  left: 50.5%;
+  top: 77.7%;
+  z-index: 3;
+  transform: translate(-50%, -50%);
+  color: rgba(235, 244, 255, 0.95);
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 2.35cqw;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  line-height: 1;
+  text-shadow: 0 0 8px rgba(96, 165, 250, 0.55);
+  pointer-events: none;
+  user-select: none;
+}
+
+html[data-site="flow"] .orb-plate-version,
+html[data-site="creative"] .orb-plate-version {
+  left: 50.15%;
+  top: 77.5%;
+  color: #2c2520;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
 html[data-site="flow"], html[data-site="creative"] .orb-spot {
   background: radial-gradient(ellipse 62% 68% at 50% 58%, rgba(20, 20, 20, 0.22), rgba(20, 20, 20, 0.06) 42%, transparent 72%);
 }

@@ -1,6 +1,6 @@
 # FloatGPT architecture
 
-**Version:** 2.3.2 for Windows. The macOS build remains 2.1.2.  
+**Version:** 2.3.3 for Windows. The macOS build remains 2.1.2.  
 **Author:** Mayank Garg
 
 This is the working architecture of FloatGPT. It is written so a résumé line can be checked against the code. Timings in older drafts of this file were estimates. They are not measurements, and they are not repeated here.
@@ -108,10 +108,10 @@ The cloud model can propose a PowerShell script for an ordinary OS action, such 
 
 The public site and the local Playground explain two ways to use FloatGPT.
 
-- **Windows app.** Version 2.3.2, 64-bit, about 100 MB. The download button shows the count, then “Download for Windows”. The GitHub asset is `FloatGPT.Setup.2.3.2.exe`.
+- **Windows app.** Version 2.3.3, 64-bit, about 100 MB. The download button shows the count, then “Download for Windows”. The GitHub asset is `FloatGPT.Setup.2.3.3.exe`.
 - **Open source on this PC.** Node.js 20 or newer, then Ollama if cloud chat is not wanted. The Guide uses the same steps.
 
-The packed file name from `npm run pack:win` uses spaces: `FloatGPT Setup 2.3.2.exe`. The published asset uses dots.
+The packed file name from `npm run pack:win` uses spaces: `FloatGPT Setup 2.3.3.exe`. The published asset uses dots.
 
 Version 2.3.1 adds PreBrief executive pre-meeting intelligence powered by Tavily, Flowtion multi-block PDF dossiers, and Home tools (WhatsApp scheduling, price comparison, Flowtion local notes).
 

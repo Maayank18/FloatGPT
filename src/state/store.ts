@@ -137,7 +137,8 @@ export const useAppStore = create<AppStore>((setStore, getStore) => ({
     }
 
     // 2. Account session. Chat stays on this device. Profile data loads from MongoDB.
-    signOut(auth).catch(() => {});
+    // Run restoreAccountSession() first so any pending Google OAuth redirect can finish
+    // before clearing stray Firebase auth state.
     const applyAccount = async (user: AccountSessionUser | null) => {
       setStore({ user });
       
@@ -235,6 +236,7 @@ export const useAppStore = create<AppStore>((setStore, getStore) => ({
       }
     };
     const current = await restoreAccountSession();
+    if (!current) signOut(auth).catch(() => {});
     if (current) hadAuthenticatedUser = true;
     await applyAccount(current);
     subscribeAccountSession((user) => {

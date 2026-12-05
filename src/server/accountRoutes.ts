@@ -3,6 +3,7 @@ import { MongoClient, ObjectId } from 'mongodb';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { randomUUID } from 'crypto';
+import { firebaseConfig } from '../lib/firebase';
 
 const USERS = 'users';
 const PROFILES = 'profiles';
@@ -29,8 +30,11 @@ function jwtSecret(): string {
 
 async function db() {
   if (!clientPromise) {
-    const client = new MongoClient(mongoUri());
-    clientPromise = client.connect();
+    const client = new MongoClient(mongoUri(), { serverSelectionTimeoutMS: 5000 });
+    clientPromise = client.connect().catch((err) => {
+      clientPromise = null;
+      throw err;
+    });
   }
   const client = await clientPromise;
   return client.db('floatgpt');
@@ -174,7 +178,7 @@ export function mountAccountRoutes(app: Express) {
         res.status(400).json({ error: 'Google sign-in did not finish. Try again.' });
         return;
       }
-      const apiKey = process.env.VITE_FIREBASE_API_KEY || process.env.FIREBASE_API_KEY;
+      const apiKey = process.env.VITE_FIREBASE_API_KEY || process.env.FIREBASE_API_KEY || firebaseConfig.apiKey;
       if (!apiKey) {
         res.status(500).json({ error: 'Google sign-in is not configured on this server.' });
         return;
@@ -183,6 +187,7 @@ export function mountAccountRoutes(app: Express) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ idToken }),
+        signal: AbortSignal.timeout(8000),
       });
       const payload = await lookup.json().catch(() => ({})) as { users?: Array<{ email?: string; displayName?: string }> };
       const record = payload.users?.[0];

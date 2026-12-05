@@ -495,7 +495,9 @@ function createWindow(serverUrl) {
       const host = new URL(url).hostname;
       return host === 'accounts.google.com'
         || host === 'apis.google.com'
+        || host === 'accounts.youtube.com'
         || host.endsWith('.google.com')
+        || host.endsWith('.gstatic.com')
         || host.endsWith('.firebaseapp.com')
         || host.endsWith('.web.app');
     } catch {

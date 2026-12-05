@@ -24,8 +24,11 @@ function jwtSecret() {
 export async function db() {
   const cached = globalThis.__floatgptMongo;
   if (!cached) {
-    const client = new MongoClient(mongoUri());
-    globalThis.__floatgptMongo = client.connect();
+    const client = new MongoClient(mongoUri(), { serverSelectionTimeoutMS: 5000 });
+    globalThis.__floatgptMongo = client.connect().catch((err) => {
+      globalThis.__floatgptMongo = null;
+      throw err;
+    });
   }
   const client = await globalThis.__floatgptMongo;
   return client.db('floatgpt');
@@ -161,12 +164,13 @@ export async function signup(body) {
 export async function loginWithFirebase(body) {
   const idToken = String(body?.idToken || '');
   if (idToken.length < 20) return { status: 400, error: 'Google sign-in did not finish. Try again.' };
-  const apiKey = process.env.VITE_FIREBASE_API_KEY || process.env.FIREBASE_API_KEY;
+  const apiKey = process.env.VITE_FIREBASE_API_KEY || process.env.FIREBASE_API_KEY || 'AIzaSyCjeNWb9N0Bth818sfSvH-QmXiWxS9gf6Q';
   if (!apiKey) return { status: 500, error: 'Google sign-in is not configured on this server.' };
   const lookup = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${apiKey}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ idToken }),
+    signal: AbortSignal.timeout(8000),
   });
   const payload = await lookup.json().catch(() => ({}));
   const record = payload.users?.[0];

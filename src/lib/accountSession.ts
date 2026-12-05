@@ -79,6 +79,9 @@ async function accountRequest(path: string, options: RequestInit = {}) {
   }
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
+    if ((response.status === 502 || response.status === 504) && !body?.error) {
+      throw new AccountRequestError('Local account server (port 3000) is not running. Start the app with npm run dev.', response.status);
+    }
     throw new AccountRequestError(body?.error || 'Sign-in did not finish. Try again.', response.status);
   }
   return body;
@@ -128,7 +131,33 @@ export async function signInWithEmail(email: string, password: string): Promise<
   return user;
 }
 
+export async function completeGoogleRedirect(): Promise<AccountSessionUser | null> {
+  try {
+    const { auth, getRedirectResult, signOut } = await import('./firebase');
+    const result = await getRedirectResult(auth);
+    const current = result?.user || auth.currentUser;
+    if (!current) return null;
+    const idToken = await current.getIdToken();
+    try {
+      const body = await accountRequest('/api/auth/firebase', {
+        method: 'POST',
+        body: JSON.stringify({ idToken }),
+      });
+      const user = toSessionUser(body.user);
+      if (!user || !body.token) return null;
+      remember(body.token, user);
+      return user;
+    } finally {
+      await signOut(auth).catch(() => {});
+    }
+  } catch {
+    return null;
+  }
+}
+
 export async function restoreAccountSession(): Promise<AccountSessionUser | null> {
+  const redirected = await completeGoogleRedirect();
+  if (redirected) return redirected;
   const cached = getStoredAccount();
   if (!token()) return null;
   try {

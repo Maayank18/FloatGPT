@@ -22,8 +22,14 @@ export function authErrorMessage(code: string | undefined, mode: 'signin' | 'sig
       return 'Too many attempts. Wait a minute, then try again.';
     case 'auth/network-request-failed':
       return 'Could not reach Firebase. Check the connection and try again.';
-    case 'auth/unauthorized-domain':
-      return 'This address is not allowed to use Firebase sign-in. Open FloatGPT from localhost or floatgpt.vercel.app.';
+    case 'auth/unauthorized-domain': {
+      const port = typeof window !== 'undefined' && window.location.port ? `:${window.location.port}` : '';
+      return `This address is not authorized for Firebase sign-in. Open FloatGPT at http://localhost${port} (not 127.0.0.1) or floatgpt.vercel.app.`;
+    }
+    case 'auth/internal-error':
+      return 'Google sign-in could not connect. Check your internet/firewall, ensure popups are allowed, and use localhost (not 127.0.0.1).';
+    case 'auth/configuration-not-found':
+      return 'Google sign-in provider is not enabled in the Firebase Console project.';
     case 'auth/popup-closed-by-user':
     case 'auth/cancelled-popup-request':
     case 'auth/popup-blocked':
