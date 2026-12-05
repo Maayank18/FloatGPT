@@ -49,8 +49,13 @@ export function buildConversationContext(
   const sliced = relevantMessages.slice(-effectiveWindow);
 
   const turns = sliced.map((m, idx) => {
-    const isLatestTurn = idx === sliced.length - 1;
+    const fromEnd = sliced.length - 1 - idx;
+    const isLatestTurn = fromEnd === 0;
     let cleanContent = compactTurnContent(m.content || '', isLatestTurn);
+    // The last eight turns stay whole. Older turns keep the fact, not the whole reply.
+    if (fromEnd >= 8 && cleanContent.length > 420) {
+      cleanContent = `${cleanContent.slice(0, 420)}…`;
+    }
 
     if (m.role === 'assistant' && cleanContent.startsWith('{') && cleanContent.includes('"message"')) {
       const match = cleanContent.match(/"message"\s*:\s*"((?:[^"\\]|\\.)*)"/);

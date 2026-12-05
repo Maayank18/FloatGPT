@@ -47,7 +47,7 @@ export const PROVIDER_MODELS: Record<AIProvider, { id: string; name: string; tag
     { id: 'claude-3-5-haiku-20241022', name: 'Claude 3.5 Haiku (Ultra-Fast)', tag: 'Fast' }
   ],
   ollama: [
-    { id: 'qwen2.5-coder:7b', name: 'Qwen 2.5 Coder 7B', tag: '8 GB' },
+    { id: 'qwen3.5:4b', name: 'Qwen 3.5 4B', tag: '8 GB' },
     { id: 'deepseek-r1:8b', name: 'DeepSeek R1 8B', tag: '16 GB' },
     { id: 'gpt-oss:20b', name: 'GPT-OSS 20B', tag: '16 GB' },
     { id: 'kimi-k2.6:cloud', name: 'Kimi K2.6', tag: 'Cloud' }

@@ -75,6 +75,17 @@ export function createOpenAICompatibleProvider(endpoint: string, providerLabel: 
       ...(isPlanMode ? { response_format: { type: "json_object" } } : {})
     };
 
+    // GPT-OSS spends the completion budget on hidden reasoning. A short cap
+    // ends the visible answer mid-sentence, so keep the effort low and leave
+    // room for the whole reply.
+    if (providerLabel.toLowerCase().includes('groq') && /gpt-oss|qwen3|deepseek-r1|muse-spark/i.test(model)) {
+      const room = Math.max(1024, maxTokens);
+      payload.max_tokens = room;
+      payload.max_completion_tokens = room;
+      payload.reasoning_effort = 'low';
+      payload.include_reasoning = false;
+    }
+
     if (tools && tools.length > 0) {
       const normalizeSchemaTypes = (schema: any): any => {
         if (!schema || typeof schema !== 'object') return schema;

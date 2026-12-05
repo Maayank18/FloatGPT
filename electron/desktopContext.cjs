@@ -6,7 +6,7 @@
  * No background screen streaming.
  */
 
-const { BrowserWindow, desktopCapturer, screen } = require('electron');
+const { BrowserWindow, desktopCapturer, nativeImage, screen } = require('electron');
 const { getSharedPrivacy } = require('./screenSharePrivacy.cjs');
 const { execFile } = require('child_process');
 const fs = require('fs');
@@ -384,7 +384,24 @@ async function capturePixels() {
   return { screenshot, openWindows };
 }
 
-async function runOcrOnBase64(base64DataUrl) {
+async function ocrImage(dataUrl, timeoutMs = 8000) {
+  if (!dataUrl || process.platform !== 'win32') return { ok: true, ocrText: '' };
+  try {
+    const comma = String(dataUrl).indexOf(',');
+    const base64 = comma >= 0 ? String(dataUrl).slice(comma + 1) : String(dataUrl);
+    const buf = Buffer.from(base64, 'base64');
+    if (!buf.length || buf.length > 7_000_000) return { ok: true, ocrText: '' };
+    const image = nativeImage.createFromBuffer(buf);
+    if (image.isEmpty()) return { ok: true, ocrText: '' };
+    const text = await runOcrOnBase64(ocrCopy(image).toDataURL(), timeoutMs);
+    return { ok: true, ocrText: text };
+  } catch (err) {
+    console.warn('[Pencil] OCR failed:', err.message);
+    return { ok: true, ocrText: '' };
+  }
+}
+
+async function runOcrOnBase64(base64DataUrl, timeoutMs = 6000) {
   if (!base64DataUrl || process.platform !== 'win32') return '';
   try {
     const comma = base64DataUrl.indexOf(',');
@@ -397,7 +414,7 @@ async function runOcrOnBase64(base64DataUrl) {
     const text = await runFile(
       'powershell.exe',
       ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptPath, tempFile],
-      6000
+      timeoutMs
     );
     try { fs.unlinkSync(tempFile); } catch {}
     return String(text || '').trim();
@@ -529,4 +546,105 @@ async function gatherGlance(opts = {}) {
   }
 }
 
-module.exports = { gatherGlance, inferHost };
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, value));
+}
+
+/** Small UI text, such as a file name, is too fine for Windows OCR until it is enlarged. */
+function ocrCopy(image) {
+  const size = image.getSize();
+  const long = Math.max(size.width, size.height);
+  if (long >= 900 || long < 8) return image;
+  const ratio = Math.min(3, 900 / long);
+  return image.resize({
+    width: Math.max(1, Math.round(size.width * ratio)),
+    height: Math.max(1, Math.round(size.height * ratio)),
+    quality: 'best',
+  });
+}
+
+/**
+ * Hide the orb, capture the display under it, and return only the marked
+ * rectangle plus the words Windows can read inside that crop.
+ * rect is CSS pixels inside the FloatGPT window.
+ */
+async function captureRegion(win, rect) {
+  if (!win || win.isDestroyed()) return { ok: false, error: 'The window is not available.' };
+  const x = Number(rect?.x);
+  const y = Number(rect?.y);
+  const width = Number(rect?.width);
+  const height = Number(rect?.height);
+  if (![x, y, width, height].every((n) => Number.isFinite(n)) || width < 8 || height < 8) {
+    return { ok: false, error: 'Draw a mark first.' };
+  }
+  const content = win.getContentBounds();
+  const display = screen.getDisplayMatching(content);
+  const privacy = getSharedPrivacy();
+  const hidden = privacy.beginCaptureHide();
+  try {
+    await sleep(140);
+    const scale = display.scaleFactor || 1;
+    let capW = Math.max(1, Math.round(display.size.width * scale));
+    let capH = Math.max(1, Math.round(display.size.height * scale));
+    const edge = Math.max(capW, capH);
+    if (edge > 1920) {
+      const ratio = 1920 / edge;
+      capW = Math.max(1, Math.round(capW * ratio));
+      capH = Math.max(1, Math.round(capH * ratio));
+    }
+    const sources = await desktopCapturer.getSources({
+      types: ['screen'],
+      thumbnailSize: { width: capW, height: capH },
+    });
+    const match = sources.find((source) => source.display_id && String(source.display_id) === String(display.id)) || sources[0];
+    if (!match || match.thumbnail.isEmpty()) return { ok: false, error: 'The screen could not be read.' };
+    const image = match.thumbnail;
+    const size = image.getSize();
+    const sx = size.width / Math.max(1, display.size.width);
+    const sy = size.height / Math.max(1, display.size.height);
+    const pad = 14;
+    const dipX = clamp(content.x + x - pad, display.bounds.x, display.bounds.x + display.size.width - 1);
+    const dipY = clamp(content.y + y - pad, display.bounds.y, display.bounds.y + display.size.height - 1);
+    const dipR = clamp(content.x + x + width + pad, dipX + 1, display.bounds.x + display.size.width);
+    const dipB = clamp(content.y + y + height + pad, dipY + 1, display.bounds.y + display.size.height);
+    let cropX = Math.round((dipX - display.bounds.x) * sx);
+    let cropY = Math.round((dipY - display.bounds.y) * sy);
+    let cropW = Math.round((dipR - dipX) * sx);
+    let cropH = Math.round((dipB - dipY) * sy);
+    cropX = clamp(cropX, 0, size.width - 1);
+    cropY = clamp(cropY, 0, size.height - 1);
+    cropW = clamp(cropW, 1, size.width - cropX);
+    cropH = clamp(cropH, 1, size.height - cropY);
+    let cropped = image.crop({ x: cropX, y: cropY, width: cropW, height: cropH });
+    const croppedSize = cropped.getSize();
+    const long = Math.max(croppedSize.width, croppedSize.height);
+    if (long > 1280) {
+      const ratio = 1280 / long;
+      cropped = cropped.resize({
+        width: Math.max(1, Math.round(croppedSize.width * ratio)),
+        height: Math.max(1, Math.round(croppedSize.height * ratio)),
+        quality: 'good',
+      });
+    }
+    const imageUrl = cropped.toDataURL();
+    let ocrText = '';
+    if (rect?.ocr !== false && process.platform === 'win32') {
+      try { ocrText = await runOcrOnBase64(ocrCopy(cropped).toDataURL(), 12000); } catch {}
+    }
+    return {
+      ok: true,
+      image: imageUrl,
+      ocrText,
+      originX: Math.round(dipX - content.x),
+      originY: Math.round(dipY - content.y),
+      cropWidth: Math.max(1, Math.round((dipR - dipX))),
+      cropHeight: Math.max(1, Math.round((dipB - dipY))),
+    };
+  } catch (err) {
+    return { ok: false, error: err.message || 'The mark could not be read.' };
+  } finally {
+    privacy.endCaptureHide(hidden);
+  }
+}
+
+module.exports = { gatherGlance, inferHost, captureRegion, ocrImage };

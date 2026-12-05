@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, screen, globalShortcut, desktopCapturer, powerMonitor, shell, Tray, Menu, nativeImage, systemPreferences, Notification, session, clipboard, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, globalShortcut, desktopCapturer, powerMonitor, shell, Tray, Menu, nativeImage, systemPreferences, Notification, session, clipboard, dialog, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
@@ -13,23 +13,38 @@ const osMedia = require('./osMedia.cjs');
 const { getSharedPrivacy, RESTORE_HOTKEY, shortcutsConflict } = require('./screenSharePrivacy.cjs');
 const { jpegToPdf, screenPdfName } = require('./screenPdf.cjs');
 const { assessOsScript } = require('./scriptFirewall.cjs');
-const { isTrustedIpcSender } = require('./ipcTrust.cjs');
+const { isTrustedIpcSender, isBesideDockSender } = require('./ipcTrust.cjs');
+const { createBeside } = require('./beside.cjs');
+const { createWorkspace } = require('./mcp/googleWorkspaceMcp.cjs');
 
 // Child windows such as Google sign-in can inherit the preload. Only the orb's own
-// page may reach the desktop bridge.
+// page may reach the desktop bridge. The Beside call window may use the call
+// channels and nothing else.
 let trustedAppOrigin = 'http://localhost:3000';
+let besideDock = null;
+const BESIDE_DOCK_IPC = new Set([
+  'beside:set-name',
+  'beside:join',
+  'beside:send',
+  'beside:hangup',
+  'beside:claim',
+  'beside:dock-end',
+  'beside:dock-size',
+  'beside:dock-move',
+]);
 const trustedSender = (event) => isTrustedIpcSender(event, mainWindow, trustedAppOrigin);
+const dockSender = (event, channel) => BESIDE_DOCK_IPC.has(channel) && isBesideDockSender(event, besideDock, trustedAppOrigin);
 const rawIpcHandle = ipcMain.handle.bind(ipcMain);
 const rawIpcOn = ipcMain.on.bind(ipcMain);
 ipcMain.handle = (channel, listener) => rawIpcHandle(channel, (event, ...args) => {
-  if (!trustedSender(event)) {
+  if (!trustedSender(event) && !dockSender(event, channel)) {
     console.warn(`[Security] Rejected ${channel} from an untrusted page.`);
     throw new Error('Rejected by FloatGPT: untrusted page.');
   }
   return listener(event, ...args);
 });
 ipcMain.on = (channel, listener) => rawIpcOn(channel, (event, ...args) => {
-  if (!trustedSender(event)) {
+  if (!trustedSender(event) && !dockSender(event, channel)) {
     console.warn(`[Security] Rejected ${channel} from an untrusted page.`);
     return;
   }
@@ -85,6 +100,27 @@ const ORB_PAD = 8; // Increased padding to prevent glowing border/box-shadow cli
 const COLLAPSED_SIZE = ORB_ELEMENT_SIZE + ORB_PAD * 2; // 72px
 
 let mainWindow = null;
+let appServerUrl = 'http://localhost:3000';
+let besideLobbyOpen = false;
+let besideCallOpen = false;
+let besideDockTicket = null;
+let besideDockSizeName = 'rest';
+function sendBeside(event) {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('beside:event', event);
+  if (besideDock && !besideDock.isDestroyed()) besideDock.webContents.send('beside:event', event);
+}
+function sendDockStatus() {
+  const status = {
+    open: besideCallOpen,
+    size: besideDockSizeName,
+  };
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('beside:dock', status);
+  return status;
+}
+const besideHub = createBeside((event) => {
+  sendBeside(event);
+});
+const workspaceHub = createWorkspace({ app, shell, safeStorage });
 let windowNudge = 0;
 
 function repaintTransparentWindow() {
@@ -386,6 +422,14 @@ function createWindow(serverUrl) {
   });
 
   pinAlwaysOnTop();
+  mainWindow.setTitle('FloatGPT');
+  mainWindow.setSkipTaskbar(true);
+  mainWindow.on('page-title-updated', (event) => {
+    event.preventDefault();
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    mainWindow.setTitle('FloatGPT');
+    mainWindow.setSkipTaskbar(true);
+  });
   mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
 
   mainWindow.on('blur', () => {
@@ -402,6 +446,7 @@ function createWindow(serverUrl) {
 
   session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
     const allowed = permission === 'media' ||
+      permission === 'camera' ||
       permission === 'microphone' ||
       permission === 'audio-capture' ||
       permission === 'clipboard-read' ||
@@ -410,6 +455,7 @@ function createWindow(serverUrl) {
   });
   session.defaultSession.setPermissionCheckHandler((webContents, permission) => {
     return permission === 'media' ||
+      permission === 'camera' ||
       permission === 'microphone' ||
       permission === 'audio-capture' ||
       permission === 'clipboard-read' ||
@@ -547,7 +593,13 @@ function createWindow(serverUrl) {
   });
 
   mainWindow.on('closed', () => {
+    besideCallOpen = false;
+    besideDockTicket = null;
+    besideHub.stop();
     mainWindow = null;
+    const dock = besideDock;
+    besideDock = null;
+    if (dock && !dock.isDestroyed()) dock.close();
   });
 }
 
@@ -586,6 +638,10 @@ function reportInstallOnce() {
   }
 }
 
+// Beside trades the hidden .local address for the laptop's real private address,
+// so two orbs on the same network can connect with no public relay.
+app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns');
+
 app.whenReady().then(async () => {
   let serverUrl = process.env.ELECTRON_DEV_URL || 'http://localhost:3000';
   
@@ -602,6 +658,7 @@ app.whenReady().then(async () => {
       console.error('[FloatGPT] Failed to start internal Express server:', err);
     }
   }
+  appServerUrl = serverUrl;
   try {
     trustedAppOrigin = new URL(serverUrl).origin;
   } catch {}
@@ -700,6 +757,14 @@ app.whenReady().then(async () => {
 });
 
 app.on('will-quit', () => {
+  besideLobbyOpen = false;
+  besideCallOpen = false;
+  const dock = besideDock;
+  besideDock = null;
+  besideDockTicket = null;
+  if (dock && !dock.isDestroyed()) dock.destroy();
+  besideHub.stop();
+  workspaceHub.stop();
   // Unregister all global shortcuts to prevent OS-level leaks
   globalShortcut.unregisterAll();
 });
@@ -808,9 +873,16 @@ ipcMain.handle('electron:open-external', async (_event, url) => {
 /**
  * Sets the current window position on screen without clamping (allows smooth dragging anywhere)
  */
-ipcMain.on('electron:set-window-position', (_event, { x, y }) => {
-  if (!mainWindow) return;
-  mainWindow.setPosition(Math.round(x), Math.round(y));
+ipcMain.on('electron:set-window-position', (_event, payload) => {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const current = mainWindow.getBounds();
+  const width = Math.max(72, Math.round(Number(payload?.width) || current.width));
+  const height = Math.max(72, Math.round(Number(payload?.height) || current.height));
+  const x = Math.round(Number.isFinite(Number(payload?.x)) ? Number(payload.x) : current.x);
+  const y = Math.round(Number.isFinite(Number(payload?.y)) ? Number(payload.y) : current.y);
+  if (mainWindow.isMaximized()) mainWindow.unmaximize();
+  if (current.x === x && current.y === y && current.width === width && current.height === height) return;
+  mainWindow.setBounds({ x, y, width, height });
 });
 
 /**
@@ -933,12 +1005,35 @@ ipcMain.handle('electron:resize-window', (_event, params) => {
   getSharedPrivacy().reapply();
 });
 
+ipcMain.handle('electron:set-call-bounds', (_event, bounds) => {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const width = Math.max(72, Math.round(Number(bounds?.width) || 72));
+  const height = Math.max(72, Math.round(Number(bounds?.height) || 72));
+  const display = screen.getDisplayNearestPoint({
+    x: Math.round(Number(bounds?.x) || 0),
+    y: Math.round(Number(bounds?.y) || 0),
+  });
+  const area = display.workArea;
+  const x = Math.max(area.x, Math.min(Math.round(Number(bounds?.x) || 0), area.x + area.width - width));
+  const y = Math.max(area.y, Math.min(Math.round(Number(bounds?.y) || 0), area.y + area.height - height));
+  if (mainWindow.isMaximized()) mainWindow.unmaximize();
+  mainWindow.setBounds({ x, y, width, height });
+});
+
 // ─── Feature 4: Desktop Screenshot Vision ─────────────────────
 /**
  * Captures a screenshot of the primary screen.
  * Temporarily hides the FloatGPT window so it doesn't capture itself.
  * Returns a base64-encoded PNG data URL.
  */
+ipcMain.handle('electron:capture-region', async (_event, rect) => {
+  return desktopContext.captureRegion(mainWindow, rect);
+});
+
+ipcMain.handle('electron:ocr-image', async (_event, dataUrl) => {
+  return desktopContext.ocrImage(dataUrl);
+});
+
 ipcMain.handle('electron:capture-screenshot', async () => {
   if (!mainWindow) return null;
   const privacy = getSharedPrivacy();
@@ -1228,6 +1323,101 @@ ipcMain.handle('whatsapp:linked-status', async () => {
   }
 });
 
+function closeBesideCall() {
+  besideCallOpen = false;
+  besideDockTicket = null;
+  besideDockSizeName = 'rest';
+  const win = besideDock;
+  besideDock = null;
+  try { besideHub.hangup(); } catch { /* already quiet */ }
+  if (!besideLobbyOpen) {
+    try { besideHub.stop(); } catch { /* already quiet */ }
+  }
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    try { mainWindow.webContents.send('beside:local-end'); } catch { /* the page may already be gone */ }
+  }
+  if (win && !win.isDestroyed()) win.close();
+  sendDockStatus();
+}
+
+ipcMain.handle('beside:lobby', async (_event, open) => {
+  besideLobbyOpen = !!open;
+  if (!besideLobbyOpen && !besideCallOpen) besideHub.stop();
+  return { ok: true, dock: sendDockStatus() };
+});
+
+ipcMain.handle('beside:open-dock', async (_event, payload) => {
+  const action = payload?.action === 'guest' ? 'guest' : 'host';
+  const code = String(payload?.code || '').replace(/\D/g, '').slice(0, 6);
+  const name = String(payload?.name || 'Float').slice(0, 32);
+  if (action === 'guest' && code.length !== 6) return { ok: false, error: 'Enter the 6-digit code.' };
+  if (besideCallOpen) {
+    if (besideDockSizeName === 'mini') besideDockSizeName = 'rest';
+    sendDockStatus();
+    return { ok: true, already: true, code: besideHub.code() };
+  }
+  const started = await besideHub.start(name);
+  if (!started?.ok) return { ok: false, error: started?.error || 'Beside could not listen on this network.' };
+  besideDockTicket = { action, code, name: started.name || name };
+  besideDockSizeName = 'rest';
+  besideCallOpen = true;
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.setTitle('FloatGPT');
+    mainWindow.setSkipTaskbar(true);
+  }
+  const leftover = besideDock;
+  besideDock = null;
+  if (leftover && !leftover.isDestroyed()) leftover.close();
+  sendDockStatus();
+  return { ok: true, code: besideHub.code() };
+});
+
+ipcMain.handle('beside:claim', () => {
+  const ticket = besideDockTicket || { action: 'host', code: '', name: 'Float' };
+  return {
+    ok: true,
+    action: ticket.action === 'guest' ? 'guest' : 'host',
+    code: ticket.code || '',
+    name: ticket.name || 'Float',
+    ownCode: besideHub.code(),
+  };
+});
+
+ipcMain.handle('beside:dock-end', async () => {
+  closeBesideCall();
+  return { ok: true };
+});
+
+ipcMain.handle('beside:dock-status', async () => sendDockStatus());
+
+ipcMain.handle('beside:dock-show', async () => {
+  if (!besideCallOpen) return { ok: false, size: besideDockSizeName };
+  if (besideDockSizeName === 'mini') besideDockSizeName = 'rest';
+  sendDockStatus();
+  return { ok: true, size: besideDockSizeName };
+});
+
+ipcMain.handle('beside:dock-size', async (_event, name) => {
+  const key = name === 'mini' || name === 'large' ? name : 'rest';
+  if (!besideCallOpen) return { ok: false, size: besideDockSizeName };
+  besideDockSizeName = key;
+  sendDockStatus();
+  return { ok: true, size: besideDockSizeName };
+});
+
+ipcMain.on('beside:dock-move', () => {
+  /* The picture is part of the orb window, so the orb drag moves it. */
+});
+
+ipcMain.handle('beside:start', async (_event, name) => besideHub.start(name));
+ipcMain.handle('beside:stop', async () => besideHub.stop());
+ipcMain.handle('beside:set-name', async (_event, name) => besideHub.setName(name));
+ipcMain.handle('beside:call', async (_event, target) => besideHub.call(target || {}));
+ipcMain.handle('beside:join', async (_event, code) => besideHub.join(code));
+ipcMain.handle('beside:new-code', async () => besideHub.newCode());
+ipcMain.handle('beside:send', async (_event, message) => besideHub.send(message));
+ipcMain.handle('beside:hangup', async () => besideHub.hangup());
+
 ipcMain.handle('whatsapp:send-linked', async (_event, payload) => {
   try {
     return await baileysBridge.sendText(payload?.phone, payload?.text);
@@ -1442,6 +1632,19 @@ function createTray() {
 /**
  * Apply desktop agent settings from the renderer.
  */
+ipcMain.handle('mcp:workspace-status', () => workspaceHub.status());
+
+ipcMain.handle('mcp:workspace-toggle', (_event, enabled) => workspaceHub.toggle(enabled === true));
+
+ipcMain.handle('mcp:workspace-connect', (_event, credentials) => workspaceHub.connect(credentials || {}));
+
+ipcMain.handle('mcp:workspace-disconnect', () => workspaceHub.disconnect());
+
+ipcMain.handle('mcp:workspace-execute', (_event, payload) => {
+  const body = payload && typeof payload === 'object' ? payload : {};
+  return workspaceHub.execute(body.tool, body.args, body.approved === true);
+});
+
 ipcMain.on('apply-desktop-agent-settings', (_event, agentSettings) => {
   if (!agentSettings) return;
 

@@ -4,6 +4,7 @@ import { Monitor, XCircle, DownloadCloud, Terminal, Copy, Check, Star, ChevronDo
 import { SHOW_MACOS_ON_SITE } from '../config/publicRelease';
 import { LOCAL_MODELS, ModelPick, setupCommands } from '../components/ModelPick';
 import { OrbStage } from '../components/OrbStage';
+import { SiteFooter } from '../site/SiteFooter';
 
 const WINDOWS_RELEASE = { tag: 'v2.3.1', version: '2.3.1', asset: 'FloatGPT.Setup.2.3.1.exe' };
 const MAC_RELEASE = { tag: 'v2.1.2', version: '2.1.2', asset: 'FloatGPT-2.1.2-arm64.dmg' };
@@ -383,6 +384,7 @@ export const DownloadView = ({ onOpenGuide, onOpenKeys }) => {
             </ol>
           </div>
         </details>
+        <SiteFooter />
       </motion.div>
     </div>
   );

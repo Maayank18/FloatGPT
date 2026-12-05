@@ -17,6 +17,15 @@ function assert(cond: boolean, name: string) {
   assert(detectSystemDiagIntent('battery percent') === 'battery', 'battery');
   assert(detectSystemDiagIntent('Help me design a marketing strategy') === null, 'not diag');
   assert(detectSystemDiagIntent('please send hi to mummy') === null, 'not ram');
+  const lockMcq = `Q075. MCQ
+Two processes use a shared integer as a lock by separately reading 0 then writing 1. Why is this incorrect?
+- A. It prevents progress in every case;
+- B. It requires virtual memory.
+- C. Both can read 0 before either writes 1;
+- D. Integer storage is impossible;`;
+  assert(detectSystemDiagIntent(lockMcq) === null, 'lock mcq is not a ram reading');
+  assert(detectSystemDiagIntent('Two processes use a shared integer as a lock. It requires virtual memory.') === null, 'study sentence is not ram');
+  assert(detectSystemDiagIntent('how much ram is in use') === 'ram', 'ram in use still reads the pc');
 
   // Requirement 1: Battery Level
   assert(detectSystemDiagIntent('finding the battery level') === 'battery', 'finding the battery level');

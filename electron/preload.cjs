@@ -10,7 +10,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getWindowPosition: () => ipcRenderer.invoke('electron:get-window-position'),
 
   /** Set the current window position on screen */
-  setWindowPosition: (x, y) => ipcRenderer.send('electron:set-window-position', { x, y }),
+  setWindowPosition: (x, y, size) => ipcRenderer.send('electron:set-window-position', {
+    x,
+    y,
+    width: size?.width,
+    height: size?.height,
+  }),
 
   /** Snaps the window securely inside the bounds of the nearest monitor */
   snapToBounds: (orbParams) => ipcRenderer.invoke('electron:snap-to-bounds', orbParams),
@@ -23,6 +28,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
    * @param {object} params - { width, height, panelOnLeft, panelOnTop, collapsing }
    */
   resizeWindow: (params) => ipcRenderer.invoke('electron:resize-window', params),
+  setCallBounds: (bounds) => ipcRenderer.invoke('electron:set-call-bounds', bounds),
 
   /**
    * Set window to ignore mouse events (make it click-through).
@@ -74,6 +80,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
    * Returns a base64-encoded PNG data URL, or null on failure.
    */
   captureScreenshot: () => ipcRenderer.invoke('electron:capture-screenshot'),
+  captureRegion: (rect) => ipcRenderer.invoke('electron:capture-region', rect),
+  ocrImage: (dataUrl) => ipcRenderer.invoke('electron:ocr-image', dataUrl),
   saveScreenPdf: () => ipcRenderer.invoke('electron:save-screen-pdf'),
 
   desktopContext: {
@@ -154,6 +162,40 @@ contextBridge.exposeInMainWorld('electronAPI', {
     },
   },
 
+  beside: {
+    start: (name) => ipcRenderer.invoke('beside:start', name),
+    stop: () => ipcRenderer.invoke('beside:stop'),
+    setName: (name) => ipcRenderer.invoke('beside:set-name', name),
+    call: (target) => ipcRenderer.invoke('beside:call', target),
+    join: (code) => ipcRenderer.invoke('beside:join', code),
+    newCode: () => ipcRenderer.invoke('beside:new-code'),
+    send: (message) => ipcRenderer.invoke('beside:send', message),
+    hangup: () => ipcRenderer.invoke('beside:hangup'),
+    openDock: (payload) => ipcRenderer.invoke('beside:open-dock', payload),
+    lobby: (open) => ipcRenderer.invoke('beside:lobby', !!open),
+    claim: () => ipcRenderer.invoke('beside:claim'),
+    endDock: () => ipcRenderer.invoke('beside:dock-end'),
+    dockStatus: () => ipcRenderer.invoke('beside:dock-status'),
+    showDock: () => ipcRenderer.invoke('beside:dock-show'),
+    setDockSize: (size) => ipcRenderer.invoke('beside:dock-size', size),
+    moveDock: (x, y) => ipcRenderer.send('beside:dock-move', x, y),
+    onEvent: (callback) => {
+      const handler = (_event, payload) => callback(payload);
+      ipcRenderer.on('beside:event', handler);
+      return () => ipcRenderer.removeListener('beside:event', handler);
+    },
+    onDock: (callback) => {
+      const handler = (_event, payload) => callback(payload);
+      ipcRenderer.on('beside:dock', handler);
+      return () => ipcRenderer.removeListener('beside:dock', handler);
+    },
+    onLocalEnd: (callback) => {
+      const handler = () => callback();
+      ipcRenderer.on('beside:local-end', handler);
+      return () => ipcRenderer.removeListener('beside:local-end', handler);
+    },
+  },
+
   clipboard: {
     writeText: (text) => ipcRenderer.invoke('electron:clipboard-write', text),
     readText: () => ipcRenderer.invoke('electron:clipboard-read'),
@@ -193,6 +235,21 @@ contextBridge.exposeInMainWorld('electronAPI', {
     const handler = (_event, data) => callback(data);
     ipcRenderer.on('guardian-violation', handler);
     return () => ipcRenderer.removeListener('guardian-violation', handler);
+  },
+
+  mcp: {
+    getWorkspaceStatus: () => ipcRenderer.invoke('mcp:workspace-status'),
+    toggleWorkspace: (enabled) => ipcRenderer.invoke('mcp:workspace-toggle', enabled === true),
+    connectWorkspace: (credentials) => ipcRenderer.invoke('mcp:workspace-connect', {
+      clientId: credentials?.clientId,
+      clientSecret: credentials?.clientSecret,
+    }),
+    disconnectWorkspace: () => ipcRenderer.invoke('mcp:workspace-disconnect'),
+    executeWorkspaceTool: (toolName, args, approved) => ipcRenderer.invoke('mcp:workspace-execute', {
+      tool: toolName,
+      args: args && typeof args === 'object' ? args : {},
+      approved: approved === true,
+    }),
   },
 });
 

@@ -1,47 +1,20 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
+import { FEATURE_FLAGS } from '../../config/featureFlags';
 import { useCanvasStore } from './canvasStore';
 import { 
   ShapeType, 
   Point 
 } from './drawingTypes';
-import { getStroke } from 'perfect-freehand';
+import { eraseShapes, eraseStrokes, eraseTexts, eraserFills, eraserRadius, paintInk, simplifyPoints } from './canvasInk';
 
-const drawContext = (canvas: HTMLCanvasElement) => canvas.getContext('2d', { alpha: true, willReadFrequently: true });
+const bitmapScale = () => 1;
 
-const getSvgPathFromStroke = (stroke: number[][]) => {
-  if (!stroke.length) return '';
-  const d = stroke.reduce(
-    (acc, [x0, y0], i, arr) => {
-      const [x1, y1] = arr[(i + 1) % arr.length];
-      acc.push(x0, y0, (x0 + x1) / 2, (y0 + y1) / 2);
-      return acc;
-    },
-    ['M', ...stroke[0], 'Q']
-  );
-  d.push('Z');
-  return d.join(' ');
-};
-
-const drawFreehandStroke = (ctx: CanvasRenderingContext2D, points: Point[], color: string, size: number, tool: string) => {
-  if (points.length < 2) return;
-  const isHighlighter = tool === 'highlighter';
-  
-  const strokeOutline = getStroke(
-    points.map(p => [p.x, p.y]),
-    {
-      size: isHighlighter ? size * 3 : size,
-      thinning: 0.5,
-      smoothing: 0.5,
-      streamline: 0.5,
-    }
-  );
-  
-  const pathData = getSvgPathFromStroke(strokeOutline as number[][]);
-  const path = new Path2D(pathData);
-  
-  ctx.fillStyle = isHighlighter ? `${color}66` : color;
-  ctx.globalCompositeOperation = 'source-over';
-  ctx.fill(path);
+const drawContext = (canvas: HTMLCanvasElement) => {
+  try {
+    return canvas.getContext('2d', { alpha: true, desynchronized: true }) ?? canvas.getContext('2d', { alpha: true });
+  } catch {
+    return canvas.getContext('2d', { alpha: true });
+  }
 };
 
 const drawSingleShape = (
@@ -214,10 +187,10 @@ export const ScreenCanvas: React.FC = () => {
     strokes,
     shapes,
     texts,
-    setStrokes,
-    setShapes,
-    setTexts,
-    pushHistory,
+    commitStroke,
+    commitShape,
+    commitText,
+    replaceDrawing,
     undo,
     redo,
     clear,
@@ -230,6 +203,7 @@ export const ScreenCanvas: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   // High-performance offscreen buffer for past strokes & shapes
   const offscreenCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const afterResize = useRef<() => void>(() => {});
 
   // Active interaction states (refs for 120fps smooth performance)
   const isDrawing = useRef(false);
@@ -238,9 +212,16 @@ export const ScreenCanvas: React.FC = () => {
   const shapeCurrent = useRef<Point | null>(null);
   const rafPending = useRef(false);
 
-  // Boundary Area Eraser Selection Box
-  const [eraserStart, setEraserStart] = useState<Point | null>(null);
-  const [eraserCurrent, setEraserCurrent] = useState<Point | null>(null);
+  const eraserPath = useRef<Point[]>([]);
+  const painted = useRef(0);
+  const originRef = useRef({ x: 0, y: 0 });
+  const liveColor = useRef(color);
+  const liveSize = useRef(size);
+  const liveTool = useRef(tool);
+  liveColor.current = color;
+  liveSize.current = size;
+  liveTool.current = tool;
+  const bakedScene = useRef<{ strokes: typeof strokes; shapes: typeof shapes; texts: typeof texts } | null>(null);
 
   // Snip Tool Selection Box
   const [snipStart, setSnipStart] = useState<Point | null>(null);
@@ -278,19 +259,21 @@ export const ScreenCanvas: React.FC = () => {
         return;
       }
 
+      const pick = (next: typeof tool) => setTool(tool === next ? 'pointer' : next);
+
       if (e.key === 'Escape') {
         if (tool !== 'pointer') setTool('pointer');
         else setOpen(false);
       } else if (e.key.toLowerCase() === 'p') {
-        setTool('pen');
+        pick('pen');
       } else if (e.key.toLowerCase() === 'h') {
-        setTool('highlighter');
+        pick('highlighter');
       } else if (e.key.toLowerCase() === 's') {
-        setTool('shape');
+        pick('shape');
       } else if (e.key.toLowerCase() === 't') {
-        setTool('text');
+        pick('text');
       } else if (e.key.toLowerCase() === 'e') {
-        setTool('eraser');
+        pick('eraser');
       } else if (e.key.toLowerCase() === 'c') {
         clear();
         showToast("Canvas cleared");
@@ -305,7 +288,7 @@ export const ScreenCanvas: React.FC = () => {
   const resizeCanvas = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = bitmapScale();
     const w = window.innerWidth;
     const h = window.innerHeight;
 
@@ -327,6 +310,7 @@ export const ScreenCanvas: React.FC = () => {
     const offscreen = offscreenCanvasRef.current;
     offscreen.width = w * dpr;
     offscreen.height = h * dpr;
+    afterResize.current();
   }, []);
 
   useEffect(() => {
@@ -344,14 +328,14 @@ export const ScreenCanvas: React.FC = () => {
     const ctx = drawContext(offscreen);
     if (!ctx) return;
 
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = bitmapScale();
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
 
     // 1. Draw saved strokes
     strokes.forEach(s => {
-      drawFreehandStroke(ctx, s.points, s.color, s.size, s.tool);
+      paintInk(ctx, s.points, s.color, s.size, s.tool);
     });
 
     // 2. Draw saved shapes
@@ -378,7 +362,7 @@ export const ScreenCanvas: React.FC = () => {
     const ctx = drawContext(canvas);
     if (!ctx) return;
 
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = bitmapScale();
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
@@ -387,8 +371,8 @@ export const ScreenCanvas: React.FC = () => {
     ctx.drawImage(offscreen, 0, 0, window.innerWidth, window.innerHeight);
 
     // Render active in-progress stroke on top
-    if (isDrawing.current && currentStroke.current.length > 1) {
-      drawFreehandStroke(ctx, currentStroke.current, color, size, tool);
+    if (isDrawing.current && currentStroke.current.length > 0) {
+      paintInk(ctx, currentStroke.current, color, size, tool);
     }
 
     // Render active shape preview on top
@@ -400,23 +384,143 @@ export const ScreenCanvas: React.FC = () => {
     ctx.restore();
   }, [color, size, tool, shape]);
 
-  // Re-bake when store items change
-  useEffect(() => {
-    if (isOpen) {
-      bakeOffscreenBuffer();
-      renderFrame();
-    }
-  }, [isOpen, strokes, shapes, texts, bakeOffscreenBuffer, renderFrame]);
+  const blitBacking = () => {
+    const canvas = canvasRef.current;
+    const offscreen = offscreenCanvasRef.current;
+    if (!canvas || !offscreen) return;
+    const ctx = drawContext(canvas);
+    if (!ctx) return;
+    const dpr = bitmapScale();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+    ctx.drawImage(offscreen, 0, 0, window.innerWidth, window.innerHeight);
+  };
 
-  // Pointer Event Handlers (Hardware-Accelerated 120fps)
+  // A new stroke is stamped on. The whole drawing is rebuilt only when ink is removed or the window changes size.
+  useEffect(() => {
+    if (!isOpen) {
+      bakedScene.current = null;
+      return;
+    }
+    const prev = bakedScene.current;
+    const appended = !!prev
+      && prev.shapes === shapes
+      && prev.texts === texts
+      && strokes.length === prev.strokes.length + 1
+      && strokes.slice(0, -1).every((stroke, index) => stroke === prev.strokes[index]);
+    if (appended) {
+      const offscreen = offscreenCanvasRef.current;
+      const stroke = strokes[strokes.length - 1];
+      const ctx = offscreen && drawContext(offscreen);
+      if (ctx && stroke) {
+        const dpr = bitmapScale();
+        ctx.save();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        paintInk(ctx, stroke.points, stroke.color, stroke.size, stroke.tool);
+        ctx.restore();
+      }
+      blitBacking();
+    } else {
+      bakeOffscreenBuffer();
+      blitBacking();
+    }
+    bakedScene.current = { strokes, shapes, texts };
+    afterResize.current = () => {
+      bakedScene.current = null;
+      bakeOffscreenBuffer();
+      blitBacking();
+      bakedScene.current = { strokes, shapes, texts };
+    };
+  }, [isOpen, strokes, shapes, texts, bakeOffscreenBuffer]);
+
+  const rememberOrigin = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    originRef.current = { x: rect.left, y: rect.top };
+  };
+
+  const screenPoint = (e: React.PointerEvent<HTMLCanvasElement>): Point => ({
+    x: e.clientX - originRef.current.x,
+    y: e.clientY - originRef.current.y,
+  });
+
+  const paintOnScreen = (draw: (ctx: CanvasRenderingContext2D) => void) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = drawContext(canvas);
+    if (!ctx) return;
+    const dpr = bitmapScale();
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    draw(ctx);
+    ctx.restore();
+  };
+
+  const holdPointer = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* already released */ }
+  };
+
+  const scheduleFrame = (paint: () => void) => {
+    if (rafPending.current) return;
+    rafPending.current = true;
+    requestAnimationFrame(() => {
+      rafPending.current = false;
+      paint();
+    });
+  };
+
+  const flushPen = () => {
+    const pts = currentStroke.current;
+    if (pts.length === 0) return;
+    if (liveTool.current === 'highlighter') {
+      blitBacking();
+      paintOnScreen((ctx) => paintInk(ctx, pts, liveColor.current, liveSize.current, 'highlighter'));
+      painted.current = pts.length;
+      return;
+    }
+    if (painted.current >= pts.length) return;
+    const from = Math.max(0, painted.current - 1);
+    paintOnScreen((ctx) => paintInk(ctx, pts.slice(from), liveColor.current, liveSize.current, 'pen'));
+    painted.current = pts.length;
+  };
+
+  const flushEraser = () => {
+    const path = eraserPath.current;
+    if (path.length === 0 || painted.current >= path.length) return;
+    const from = Math.max(0, painted.current - 1);
+    const slice = path.slice(from);
+    painted.current = path.length;
+    const radius = eraserRadius(liveSize.current);
+    paintOnScreen((ctx) => {
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = radius * 2;
+      if (slice.length === 1) {
+        ctx.beginPath();
+        ctx.arc(slice[0].x, slice[0].y, radius, 0, Math.PI * 2);
+        ctx.fill();
+        return;
+      }
+      ctx.beginPath();
+      ctx.moveTo(slice[0].x, slice[0].y);
+      for (let i = 1; i < slice.length; i++) ctx.lineTo(slice[i].x, slice[i].y);
+      ctx.stroke();
+    });
+  };
+
+  // One paint per frame. The pen never rebuilds the drawing while the hand is moving.
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (tool === 'pointer') return;
-    const pt: Point = { x: e.clientX, y: e.clientY };
+    if (tool === 'pointer' || e.button !== 0) return;
+    rememberOrigin(e);
+    const pt = screenPoint(e);
 
     if (tool === 'text') {
       setActiveTextInput({ x: pt.x, y: pt.y, text: '' });
       return;
     }
+    holdPointer(e);
 
     if (tool === 'snip') {
       setSnipStart(pt);
@@ -425,8 +529,9 @@ export const ScreenCanvas: React.FC = () => {
     }
 
     if (tool === 'eraser') {
-      setEraserStart(pt);
-      setEraserCurrent(pt);
+      eraserPath.current = [pt];
+      painted.current = 0;
+      flushEraser();
       return;
     }
 
@@ -434,6 +539,8 @@ export const ScreenCanvas: React.FC = () => {
 
     if (tool === 'pen' || tool === 'highlighter') {
       currentStroke.current = [pt];
+      painted.current = 0;
+      flushPen();
     } else if (tool === 'shape') {
       shapeStart.current = pt;
       shapeCurrent.current = pt;
@@ -441,15 +548,18 @@ export const ScreenCanvas: React.FC = () => {
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const pt: Point = { x: e.clientX, y: e.clientY };
+    const pt = screenPoint(e);
 
     if (tool === 'snip' && snipStart) {
       setSnipCurrent(pt);
       return;
     }
 
-    if (tool === 'eraser' && eraserStart) {
-      setEraserCurrent(pt);
+    if (tool === 'eraser' && eraserPath.current.length > 0) {
+      const last = eraserPath.current[eraserPath.current.length - 1];
+      if (Math.hypot(pt.x - last.x, pt.y - last.y) < 2) return;
+      eraserPath.current.push(pt);
+      scheduleFrame(flushEraser);
       return;
     }
 
@@ -457,17 +567,14 @@ export const ScreenCanvas: React.FC = () => {
 
     if (tool === 'pen' || tool === 'highlighter') {
       const lastPt = currentStroke.current[currentStroke.current.length - 1];
-      // Jitter & point optimization: Skip if moved less than 1.5px
-      if (lastPt) {
-        const dist = Math.hypot(pt.x - lastPt.x, pt.y - lastPt.y);
-        if (dist < 1.5) return;
-      }
+      if (lastPt && Math.hypot(pt.x - lastPt.x, pt.y - lastPt.y) < 1.75) return;
       currentStroke.current.push(pt);
-    } else if (tool === 'shape') {
-      shapeCurrent.current = pt;
+      scheduleFrame(flushPen);
+      return;
     }
 
-    // Schedule high-priority RAF without queuing duplicates
+    if (tool === 'shape') shapeCurrent.current = pt;
+
     if (!rafPending.current) {
       rafPending.current = true;
       requestAnimationFrame(() => {
@@ -477,7 +584,63 @@ export const ScreenCanvas: React.FC = () => {
     }
   };
 
-  const handlePointerUp = () => {
+  const finishStroke = () => {
+    if ((tool === 'pen' || tool === 'highlighter') && currentStroke.current.length > 0) {
+      const points = simplifyPoints(currentStroke.current, 1.35);
+      currentStroke.current = [];
+      painted.current = 0;
+      commitStroke({
+        id: `stroke_${Date.now()}`,
+        tool: tool as 'pen' | 'highlighter',
+        color,
+        size,
+        points,
+      });
+    } else if (tool === 'shape' && shapeStart.current && shapeCurrent.current) {
+      if (Math.abs(shapeCurrent.current.x - shapeStart.current.x) > 3 || Math.abs(shapeCurrent.current.y - shapeStart.current.y) > 3) {
+        commitShape({
+          id: `shape_${Date.now()}`,
+          shapeType: shape,
+          color,
+          size,
+          startPoint: shapeStart.current,
+          endPoint: shapeCurrent.current,
+        });
+      }
+      shapeStart.current = null;
+      shapeCurrent.current = null;
+    }
+  };
+
+  const finishErase = () => {
+    const path = simplifyPoints(eraserPath.current, 1.8);
+    eraserPath.current = [];
+    painted.current = 0;
+    if (path.length === 0) return;
+    const live = useCanvasStore.getState();
+    const radius = eraserRadius(size);
+    const fill = eraserFills(path);
+    const remainingStrokes = eraseStrokes(live.strokes, path, radius, fill);
+    const remainingShapes = eraseShapes(live.shapes, path, radius, fill);
+    const remainingTexts = eraseTexts(live.texts, path, radius, fill);
+    const strokeChanged = remainingStrokes.length !== live.strokes.length
+      || remainingStrokes.some((stroke, index) => stroke !== live.strokes[index]);
+    const shapeChanged = remainingShapes.length !== live.shapes.length;
+    const textChanged = remainingTexts.length !== live.texts.length;
+    if (!strokeChanged && !shapeChanged && !textChanged) {
+      blitBacking();
+      return;
+    }
+    replaceDrawing({
+      strokes: remainingStrokes,
+      shapes: remainingShapes,
+      texts: remainingTexts,
+    });
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* not captured */ }
+
     if (tool === 'snip' && snipStart && snipCurrent) {
       handleCompleteSnip(snipStart, snipCurrent);
       setSnipStart(null);
@@ -486,92 +649,14 @@ export const ScreenCanvas: React.FC = () => {
       return;
     }
 
-    // ─── Area / Boundary Eraser Handler ───
-    if (tool === 'eraser' && eraserStart && eraserCurrent) {
-      const x1 = Math.min(eraserStart.x, eraserCurrent.x);
-      const x2 = Math.max(eraserStart.x, eraserCurrent.x);
-      const y1 = Math.min(eraserStart.y, eraserCurrent.y);
-      const y2 = Math.max(eraserStart.y, eraserCurrent.y);
-      const w = x2 - x1;
-      const h = y2 - y1;
-
-      // Expand boundary if tapped without dragging
-      const isTap = w < 5 && h < 5;
-      const tapRadius = Math.max(20, size * 4);
-      const minX = isTap ? x1 - tapRadius : x1;
-      const maxX = isTap ? x1 + tapRadius : x2;
-      const minY = isTap ? y1 - tapRadius : y1;
-      const maxY = isTap ? y1 + tapRadius : y2;
-
-      // 1. Filter out strokes that have points inside the eraser boundary
-      const remainingStrokes = strokes.filter(s => {
-        const hasPointInside = s.points.some(p => p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY);
-        return !hasPointInside;
-      });
-
-      // 2. Filter out shapes that intersect the eraser boundary
-      const remainingShapes = shapes.filter(sh => {
-        const shMinX = Math.min(sh.startPoint.x, sh.endPoint.x);
-        const shMaxX = Math.max(sh.startPoint.x, sh.endPoint.x);
-        const shMinY = Math.min(sh.startPoint.y, sh.endPoint.y);
-        const shMaxY = Math.max(sh.startPoint.y, sh.endPoint.y);
-        const overlaps = !(shMaxX < minX || shMinX > maxX || shMaxY < minY || shMinY > maxY);
-        return !overlaps;
-      });
-
-      // 3. Filter out text inside the eraser boundary
-      const remainingTexts = texts.filter(txt => {
-        const isInside = (txt.x >= minX - 120 && txt.x <= maxX + 20 && txt.y >= minY - 30 && txt.y <= maxY + 30);
-        return !isInside;
-      });
-
-      const erasedCount = (strokes.length - remainingStrokes.length) + 
-                          (shapes.length - remainingShapes.length) + 
-                          (texts.length - remainingTexts.length);
-
-      if (erasedCount > 0) {
-        pushHistory();
-        setStrokes(remainingStrokes);
-        setShapes(remainingShapes);
-        setTexts(remainingTexts);
-        showToast(`Erased ${erasedCount} object${erasedCount > 1 ? 's' : ''}`);
-      }
-
-      setEraserStart(null);
-      setEraserCurrent(null);
+    if (tool === 'eraser') {
+      finishErase();
       return;
     }
 
     if (!isDrawing.current) return;
     isDrawing.current = false;
-
-    if ((tool === 'pen' || tool === 'highlighter') && currentStroke.current.length > 0) {
-      pushHistory();
-      const newStroke = {
-        id: `stroke_${Date.now()}`,
-        tool: tool as 'pen' | 'highlighter',
-        color,
-        size,
-        points: [...currentStroke.current]
-      };
-      setStrokes(prev => [...prev, newStroke]);
-      currentStroke.current = [];
-    } else if (tool === 'shape' && shapeStart.current && shapeCurrent.current) {
-      if (Math.abs(shapeCurrent.current.x - shapeStart.current.x) > 3 || Math.abs(shapeCurrent.current.y - shapeStart.current.y) > 3) {
-        pushHistory();
-        const newShape = {
-          id: `shape_${Date.now()}`,
-          shapeType: shape,
-          color,
-          size,
-          startPoint: shapeStart.current!,
-          endPoint: shapeCurrent.current!
-        };
-        setShapes(prev => [...prev, newShape]);
-      }
-      shapeStart.current = null;
-      shapeCurrent.current = null;
-    }
+    finishStroke();
   };
 
   // Snip & Pin Complete Handler
@@ -586,7 +671,7 @@ export const ScreenCanvas: React.FC = () => {
     if (w < 10 || h < 10) return;
 
     try {
-      const dpr = window.devicePixelRatio || 1;
+      const dpr = bitmapScale();
       const cropCanvas = document.createElement('canvas');
       cropCanvas.width = w * dpr;
       cropCanvas.height = h * dpr;
@@ -642,12 +727,16 @@ export const ScreenCanvas: React.FC = () => {
     registerSnipTrigger(() => setTool('snip'));
   }, [registerSaveTrigger, registerSnipTrigger, handleSaveCanvas, setTool]);
 
-  if (!isOpen) return null;
+  if (!FEATURE_FLAGS.screenCanvas || !isOpen) return null;
 
   return (
     <div 
       className="fixed inset-0 z-[90] overflow-hidden select-none"
-      style={{ pointerEvents: tool === 'pointer' ? 'none' : 'auto' }}
+      style={{
+        pointerEvents: tool === 'pointer' ? 'none' : 'auto',
+        // A fully clear window ignores the pen on Windows. This wash is invisible and makes every pixel drawable.
+        background: tool === 'pointer' ? 'transparent' : 'rgba(0, 0, 0, 0.012)',
+      }}
     >
       {/* Toast Notification */}
       {toastMessage && (
@@ -662,29 +751,15 @@ export const ScreenCanvas: React.FC = () => {
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
-        className="absolute inset-0 w-full h-full bg-transparent"
+        onPointerCancel={handlePointerUp}
+        className="absolute inset-0 h-full w-full bg-transparent touch-none"
         style={{
           pointerEvents: tool === 'pointer' ? 'none' : 'auto',
-          cursor: tool === 'pointer' ? 'default' : tool === 'eraser' ? 'crosshair' : tool === 'text' ? 'text' : 'crosshair'
+          cursor: tool === 'pointer' ? 'default' : tool === 'text' ? 'text' : 'crosshair',
+          touchAction: 'none',
+          backgroundColor: tool === 'pointer' ? 'transparent' : 'rgba(0, 0, 0, 0.012)',
         }}
       />
-
-      {/* Boundary Eraser Selection Box Overlay */}
-      {tool === 'eraser' && eraserStart && eraserCurrent && (
-        <div
-          style={{
-            left: `${Math.min(eraserStart.x, eraserCurrent.x)}px`,
-            top: `${Math.min(eraserStart.y, eraserCurrent.y)}px`,
-            width: `${Math.abs(eraserCurrent.x - eraserStart.x)}px`,
-            height: `${Math.abs(eraserCurrent.y - eraserStart.y)}px`,
-          }}
-          className="absolute border-2 border-dashed border-rose-500 bg-rose-500/20 pointer-events-none z-[10005] rounded-lg shadow-lg shadow-rose-500/10 flex items-center justify-center"
-        >
-          <span className="text-[10px] font-bold uppercase tracking-wider text-rose-300 bg-black/80 px-2 py-0.5 rounded-full border border-rose-500/40 shadow-sm">
-            Erase Area
-          </span>
-        </div>
-      )}
 
       {/* Active Text Input Callout */}
       {activeTextInput && (
@@ -700,15 +775,14 @@ export const ScreenCanvas: React.FC = () => {
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 if (activeTextInput.text.trim()) {
-                  pushHistory();
-                  setTexts(prev => [...prev, {
+                  commitText({
                     id: `text_${Date.now()}`,
                     x: activeTextInput.x,
                     y: activeTextInput.y,
                     text: activeTextInput.text,
                     color,
                     fontSize: Math.max(16, size * 3.5)
-                  }]);
+                  });
                 }
                 setActiveTextInput(null);
               } else if (e.key === 'Escape') {
@@ -717,15 +791,14 @@ export const ScreenCanvas: React.FC = () => {
             }}
             onBlur={() => {
               if (activeTextInput.text.trim()) {
-                pushHistory();
-                setTexts(prev => [...prev, {
+                commitText({
                   id: `text_${Date.now()}`,
                   x: activeTextInput.x,
                   y: activeTextInput.y,
                   text: activeTextInput.text,
                   color,
                   fontSize: Math.max(16, size * 3.5)
-                }]);
+                });
               }
               setActiveTextInput(null);
             }}

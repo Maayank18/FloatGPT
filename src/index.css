@@ -68,26 +68,27 @@
     --orb-hover-shadow: 0 6px 16px rgba(217, 119, 6, 0.2);
   }
 
-  .mocha {
-    --bg: #2C2421;
-    --bg-secondary: #382F2A;
-    --panel-bg: #27201D;
-    --panel-hover: #332A26;
-    --card-bg: #332A26;
-    --card-border: #4A3E38;
-    --text-primary: #F0EBE1;
-    --text-muted: #BCAAA4;
-    --text-secondary: #9E8C84;
-    --accent: #E5A97C;
-    --accent-hover: #D08A56;
-    --accent-glow: rgba(229, 169, 124, 0.25);
-    --icon-color: #9E8C84;
-    --icon-active: #E5A97C;
-    --success: #4ADE80;
-    --warning: #FBBF24;
-    --danger: #F87171;
-    --orb-shadow: 0 0 15px rgba(0,0,0,0.8);
-    --orb-hover-shadow: 0 0 25px rgba(229, 169, 124, 0.2);
+  .creative {
+    --bg: #f3eee2;
+    --bg-secondary: #faf6ea;
+    --panel-bg: #fffdf6;
+    --panel-hover: #ffffff;
+    --card-bg: #fffdf6;
+    --card-border: #141414;
+    --text-primary: #141414;
+    --text-muted: #6b6860;
+    --text-secondary: #3c3a36;
+    --accent: #ff5a1f;
+    --accent-hover: #e24a14;
+    --accent-glow: rgba(255, 90, 31, 0.22);
+    --icon-color: #141414;
+    --icon-active: #ff5a1f;
+    --success: #168a45;
+    --warning: #d97706;
+    --danger: #dc2626;
+    --orb-shadow: 3px 3px 0 #141414;
+    --orb-hover-shadow: 4px 4px 0 #141414;
+    color-scheme: light;
   }
 
   .pistachio {
@@ -286,6 +287,16 @@ html, body, #root {
   background: transparent;
 }
 
+.drop-brief-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.drop-brief-scroll::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
 /* ─── Electron Desktop Mode ──────────────────────────────── */
 html[data-electron],
 html[data-electron] body,
@@ -301,4 +312,49 @@ html[data-electron] #root {
 /* Prevent child elements from being treated as drag handles */
 .electron-no-drag {
   -webkit-app-region: no-drag;
+}
+
+/* Creative is the website's paper, ink, and marker, kept inside the orb panel. */
+.creative ::selection {
+  background: #ffe85c;
+  color: #141414;
+}
+
+.creative .float-panel {
+  background-color: #f3eee2 !important;
+  background-image: radial-gradient(rgba(20, 20, 20, 0.18) 1.1px, transparent 1.1px) !important;
+  background-size: 16px 16px !important;
+  border: 2px solid #141414 !important;
+  box-shadow: 5px 5px 0 #141414 !important;
+  font-family: "Bricolage Grotesque", "Segoe UI", sans-serif;
+  color: #141414;
+}
+
+.creative .float-panel .border-b {
+  border-bottom-width: 2px;
+  border-bottom-color: #141414;
+}
+
+.creative .float-panel .bg-card {
+  background-color: #fffdf6;
+}
+
+.creative .float-panel .rounded-lg.border,
+.creative .float-panel .rounded-xl.border,
+.creative .float-panel .rounded-2xl.border {
+  border-width: 2px;
+  border-color: #141414;
+  box-shadow: 3px 3px 0 #141414;
+}
+
+.creative .float-panel .bg-accent {
+  color: #141414 !important;
+}
+
+.creative .font-mono {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+}
+
+.creative ::-webkit-scrollbar-thumb {
+  background: rgba(20, 20, 20, 0.35);
 }

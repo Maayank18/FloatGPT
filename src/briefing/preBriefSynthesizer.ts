@@ -2,6 +2,7 @@ import { BriefSource, MeetingTrack } from './types';
 import { generateAIResponse } from '../ai/orchestrator';
 import { AppState } from '../types';
 import { cleanPersonSnippet, cleanTitle, cleanSnippet } from './tavilyClient';
+import { CONFIDENTIALITY_RULE } from '../ai/confidentialityGuard';
 
 export function formatSourcesMarkdown(sources: BriefSource[]): string {
   if (!sources || sources.length === 0) return '_No external sources retrieved._';
@@ -118,7 +119,8 @@ STRICT ANTI-HALLUCINATION & FORMATTING RULES:
    If no verified announcements exist for a sub-block, state "• No public announcements verified in the preceding 30 days."
 4. Every strategic angle and discussion question MUST anchor specifically to "${effectiveGoal}" and scheduled time (${meetingTime || 'Upcoming Call'}).
 5. Use clean markdown formatting. Cite sources as ([Domain](url)).
-6. Follow this exact layout:
+6. ${CONFIDENTIALITY_RULE}
+7. Follow this exact layout:
 
 ## 1. 30-Second Executive Snapshot
 - **Company Context**: 2 sentences on ${company}'s current market developments and scale.

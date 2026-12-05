@@ -20,6 +20,16 @@ const KNOWN_WEBSITES: Record<string, string> = {
   youtube: 'https://youtube.com',
   github: 'https://github.com',
   google: 'https://google.com',
+  'google meet': 'https://meet.google.com',
+  'google calendar': 'https://calendar.google.com',
+  'google maps': 'https://maps.google.com',
+  'google drive': 'https://drive.google.com',
+  'google docs': 'https://docs.google.com',
+  'google sheets': 'https://docs.google.com/spreadsheets',
+  'google slides': 'https://docs.google.com/presentation',
+  'google photos': 'https://photos.google.com',
+  'google classroom': 'https://classroom.google.com',
+  'google translate': 'https://translate.google.com',
   twitter: 'https://twitter.com',
   x: 'https://x.com',
   facebook: 'https://facebook.com',
@@ -236,6 +246,16 @@ const SITE_LABELS: Record<string, string> = {
   leetcode: 'LeetCode',
   stackoverflow: 'Stack Overflow',
   gmail: 'Gmail',
+  'google meet': 'Google Meet',
+  'google calendar': 'Google Calendar',
+  'google maps': 'Google Maps',
+  'google drive': 'Google Drive',
+  'google docs': 'Google Docs',
+  'google sheets': 'Google Sheets',
+  'google slides': 'Google Slides',
+  'google photos': 'Google Photos',
+  'google classroom': 'Google Classroom',
+  'google translate': 'Google Translate',
   instagram: 'Instagram',
   whatsapp: 'WhatsApp',
   'whatsapp web': 'WhatsApp',
@@ -276,11 +296,12 @@ function parseOpenSite(lower: string): LocalOsIntent | null {
   if (/\b(send|message|text|dm|schedule)\b/.test(lower) && !refusesMessage) return null;
   const asks = /\b(open|switch|show|focus|launch|bring)\b/.test(lower) || /\bon the web\b/.test(lower) || /\btab\b/.test(lower);
   if (!asks) return null;
+  const spoken = lower.replace(/\b(?:not|instead of|rather than)\s+[a-z0-9]+(?:\s+[a-z0-9]+){0,2}/g, ' ');
   const sites = Object.entries(KNOWN_WEBSITES).sort((a, b) => b[0].length - a[0].length);
   for (const [name, url] of sites) {
     if (name.length < 4) continue;
     const pattern = new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`);
-    if (pattern.test(lower)) return { kind: 'open_url', url, label: siteLabel(name), reuseOnly: wantsExistingTab(lower) };
+    if (pattern.test(spoken)) return { kind: 'open_url', url, label: siteLabel(name), reuseOnly: wantsExistingTab(lower) };
   }
   return null;
 }

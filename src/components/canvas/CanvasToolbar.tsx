@@ -97,6 +97,11 @@ export const CanvasToolbar: React.FC<CanvasToolbarProps> = ({ className = '', on
     setShowSizePicker(false);
   };
 
+  const chooseTool = (next: typeof tool) => {
+    closeAllPickers();
+    setTool(tool === next ? 'pointer' : next);
+  };
+
   const renderShapeIcon = (type: ShapeType) => {
     switch (type) {
       case 'rectangle': return <Square className="w-3.5 h-3.5" />;
@@ -157,33 +162,33 @@ export const CanvasToolbar: React.FC<CanvasToolbarProps> = ({ className = '', on
             ? 'bg-accent text-white shadow-sm ring-1 ring-accent/30'
             : 'text-text-muted hover:text-text-primary hover:bg-card-border/40'
         }`}
-        title="Pointer Mode (Interact with window)"
+        title="Pointer. The screen works again."
       >
         <MousePointer className="w-3.5 h-3.5" />
       </button>
 
       {/* Pen */}
       <button
-        onClick={() => { closeAllPickers(); setTool('pen'); }}
+        onClick={() => chooseTool('pen')}
         className={`p-1.5 rounded-lg transition-all flex items-center justify-center ${
           tool === 'pen'
             ? 'bg-accent text-white shadow-sm ring-1 ring-accent/30'
             : 'text-text-muted hover:text-text-primary hover:bg-card-border/40'
         }`}
-        title="Pen (P)"
+        title="Pen (P). Click again to let go."
       >
         <PenTool className="w-3.5 h-3.5" />
       </button>
 
       {/* Highlighter */}
       <button
-        onClick={() => { closeAllPickers(); setTool('highlighter'); }}
+        onClick={() => chooseTool('highlighter')}
         className={`p-1.5 rounded-lg transition-all flex items-center justify-center ${
           tool === 'highlighter'
             ? 'bg-amber-500 text-black shadow-sm ring-1 ring-amber-400/40'
             : 'text-text-muted hover:text-text-primary hover:bg-card-border/40'
         }`}
-        title="Highlighter (H)"
+        title="Highlighter (H). Click again to let go."
       >
         <Highlighter className="w-3.5 h-3.5" />
       </button>
@@ -192,8 +197,13 @@ export const CanvasToolbar: React.FC<CanvasToolbarProps> = ({ className = '', on
       <div className="relative">
         <button
           onClick={() => {
+            if (tool === 'shape') {
+              closeAllPickers();
+              setTool('pointer');
+              return;
+            }
             setTool('shape');
-            setShowShapePicker(!showShapePicker);
+            setShowShapePicker(true);
             setShowColorPicker(false);
             setShowSizePicker(false);
           }}
@@ -202,7 +212,7 @@ export const CanvasToolbar: React.FC<CanvasToolbarProps> = ({ className = '', on
               ? 'bg-accent text-white shadow-sm ring-1 ring-accent/30'
               : 'text-text-muted hover:text-text-primary hover:bg-card-border/40'
           }`}
-          title="Shapes (S)"
+          title="Shapes (S). Click again to let go."
         >
           {renderShapeIcon(shape)}
           <ChevronUp className="w-2.5 h-2.5 opacity-60" />
@@ -234,26 +244,26 @@ export const CanvasToolbar: React.FC<CanvasToolbarProps> = ({ className = '', on
 
       {/* Text */}
       <button
-        onClick={() => { closeAllPickers(); setTool('text'); }}
+        onClick={() => chooseTool('text')}
         className={`p-1.5 rounded-lg transition-all flex items-center justify-center ${
           tool === 'text'
             ? 'bg-accent text-white shadow-sm ring-1 ring-accent/30'
             : 'text-text-muted hover:text-text-primary hover:bg-card-border/40'
         }`}
-        title="Text Note (T)"
+        title="Text (T). Click again to let go."
       >
         <Type className="w-3.5 h-3.5" />
       </button>
 
       {/* Eraser */}
       <button
-        onClick={() => { closeAllPickers(); setTool('eraser'); }}
+        onClick={() => chooseTool('eraser')}
         className={`p-1.5 rounded-lg transition-all flex items-center justify-center ${
           tool === 'eraser'
             ? 'bg-rose-500 text-white shadow-sm ring-1 ring-rose-400/40'
             : 'text-text-muted hover:text-text-primary hover:bg-card-border/40'
         }`}
-        title="Area Eraser (E) — Drag a boundary box to erase objects"
+        title="Eraser (E). Draw freely. Everything inside the line goes. Click again to let go."
       >
         <Eraser className="w-3.5 h-3.5" />
       </button>
@@ -374,6 +384,10 @@ export const CanvasToolbar: React.FC<CanvasToolbarProps> = ({ className = '', on
       {/* Snip / Camera */}
       <button
         onClick={() => {
+          if (tool === 'snip') {
+            setTool('pointer');
+            return;
+          }
           setTool('snip');
           if (onSnipTrigger) onSnipTrigger();
         }}
@@ -382,7 +396,7 @@ export const CanvasToolbar: React.FC<CanvasToolbarProps> = ({ className = '', on
             ? 'bg-accent text-white shadow-sm'
             : 'text-text-muted hover:text-text-primary hover:bg-card-border/40'
         }`}
-        title="Snip / Crop Selection"
+        title="Snip. Click again to let go."
       >
         <Crop className="w-3.5 h-3.5" />
       </button>

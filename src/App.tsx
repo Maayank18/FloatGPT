@@ -3,6 +3,7 @@ import { useAppStore } from './state/store';
 import { FloatingAssistant } from './components/FloatingAssistant';
 import { UpdateNotifier } from './components/UpdateNotifier';
 import { ScreenCanvas } from './components/canvas/ScreenCanvas';
+import { FEATURE_FLAGS } from './config/featureFlags';
 import { updateFlowConfig } from './agent/flowEngine';
 import { Sun, Moon } from 'lucide-react';
 import { MotionConfig } from 'motion/react';
@@ -65,7 +66,7 @@ export default function App() {
 
     // Theme Mode. Dark stays on :root. Retired Peach and Midnight map onto Cream and Dark.
     const theme = resolveTheme(store.state.settings.theme);
-    root.classList.remove('light', 'cream', 'mocha', 'peach', 'pistachio', 'midnight', 'harbor');
+    root.classList.remove('light', 'cream', 'mocha', 'creative', 'peach', 'pistachio', 'midnight', 'harbor');
     if (theme !== 'dark') {
       root.classList.add(theme);
     }
@@ -124,8 +125,10 @@ export default function App() {
     };
     
     const accent = store.state.settings.appearance?.accentColor || 'indigo';
-    const selected = colors[accent as keyof typeof colors] || colors.indigo;
-    
+    const selected = theme === 'creative'
+      ? { base: '#ff5a1f', hover: '#e24a14', glow: 'rgba(255, 90, 31, 0.22)' }
+      : (colors[accent as keyof typeof colors] || colors.indigo);
+
     root.style.setProperty('--accent', selected.base);
     root.style.setProperty('--accent-hover', selected.hover);
     root.style.setProperty('--accent-glow', selected.glow);
@@ -231,7 +234,7 @@ export default function App() {
       </>)}
 
       <FloatingAssistant store={store} />
-      <ScreenCanvas />
+      {FEATURE_FLAGS.screenCanvas && <ScreenCanvas />}
       <UpdateNotifier />
     </div>
     </MotionConfig>

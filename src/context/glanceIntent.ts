@@ -2,6 +2,7 @@ import { detectLocalOsIntent } from '../platform/osLaunch';
 import { detectSystemDiagIntent } from '../platform/osDiagnostics';
 import { detectMediaIntent } from '../platform/osMedia';
 import { normalizeUtterance } from '../platform/naturalLanguage';
+import { CONFIDENTIALITY_RULE } from '../ai/confidentialityGuard';
 
 export type GlanceIntent = {
   wantsGlance: boolean;
@@ -95,6 +96,7 @@ export function buildGlancePromptBlock(packet: {
   lines.push(aboutProblem
     ? 'Explain the problem shown on the screen. Two or three plain sentences. Name the result the person must return. Do not copy the statement, the examples, the constraints, or the variable names. Do not name the other apps.'
     : 'If an editor and a browser are both visible and the user asked what is open, name both. Otherwise answer in a few sentences and do not transcribe the page.');
+  lines.push(CONFIDENTIALITY_RULE);
   return lines.join('\n');
 }
 

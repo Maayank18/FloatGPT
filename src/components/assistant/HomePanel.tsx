@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AppState } from '../../types';
-import { Activity, Briefcase, ChevronLeft, ChevronRight, GitPullRequest, Library, ShoppingCart } from 'lucide-react';
+import { Activity, Briefcase, ChevronLeft, ChevronRight, GitPullRequest, Library, ShoppingCart, Video } from 'lucide-react';
 import { PriceComparePanel } from './PriceComparePanel';
+import { BesidePanel } from './BesidePanel';
+import { FEATURE_FLAGS } from '../../config/featureFlags';
 import { FlowtionPanel } from './FlowtionPanel';
 import { PreBriefPanel } from './PreBriefPanel';
 import { PCDoctorPanel } from './PCDoctorPanel';
@@ -40,7 +42,7 @@ function whenLabel(epoch: number): string {
 }
 
 export function HomePanel(_props: { state: AppState, setState: React.Dispatch<React.SetStateAction<AppState>>, onOpenPlan?: () => void }) {
-  const [page, setPage] = useState<'home' | 'whatsapp' | 'prices' | 'flowtion' | 'prebrief' | 'pcdoctor' | 'devdesk'>('home');
+  const [page, setPage] = useState<'home' | 'whatsapp' | 'prices' | 'flowtion' | 'prebrief' | 'beside' | 'pcdoctor' | 'devdesk'>('home');
   const [flowtionCount, setFlowtionCount] = useState(0);
   const [briefCount, setBriefCount] = useState(0);
   const [devDeskCount, setDevDeskCount] = useState(0);
@@ -159,12 +161,16 @@ export function HomePanel(_props: { state: AppState, setState: React.Dispatch<Re
   const minutes = Array.from({ length: 60 }, (_, index) => String(index).padStart(2, '0'));
   const preview = combineDateAndClock(date, hour, minute, meridiem);
 
-  if (page === 'prices') {
+  if (FEATURE_FLAGS.priceLens && page === 'prices') {
     return <PriceComparePanel onBack={() => setPage('home')} />;
   }
 
   if (page === 'flowtion') {
     return <FlowtionPanel onBack={() => { setPage('home'); shelfCount().then(setFlowtionCount).catch(() => {}); }} />;
+  }
+
+  if (FEATURE_FLAGS.beside && page === 'beside') {
+    return <BesidePanel onBack={() => setPage('home')} />;
   }
 
   if (page === 'prebrief') {
@@ -372,17 +378,19 @@ export function HomePanel(_props: { state: AppState, setState: React.Dispatch<Re
           <ChevronRight className="w-4 h-4 text-text-muted" />
         </span>
       </button>
-      <button
-        type="button"
-        onClick={() => setPage('prices')}
-        className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left bg-card border border-card-border rounded-xl hover:bg-bg-secondary"
-      >
-        <span className="flex items-center gap-2 min-w-0">
-          <ShoppingCart className="w-4 h-4 text-accent shrink-0" />
-          <span className="text-sm font-semibold text-text-primary">PriceLens</span>
-        </span>
-        <ChevronRight className="w-4 h-4 text-text-muted shrink-0" />
-      </button>
+      {FEATURE_FLAGS.priceLens && (
+        <button
+          type="button"
+          onClick={() => setPage('prices')}
+          className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left bg-card border border-card-border rounded-xl hover:bg-bg-secondary"
+        >
+          <span className="flex items-center gap-2 min-w-0">
+            <ShoppingCart className="w-4 h-4 text-accent shrink-0" />
+            <span className="text-sm font-semibold text-text-primary">PriceLens</span>
+          </span>
+          <ChevronRight className="w-4 h-4 text-text-muted shrink-0" />
+        </button>
+      )}
       <button
         type="button"
         onClick={() => setPage('flowtion')}
@@ -416,6 +424,20 @@ export function HomePanel(_props: { state: AppState, setState: React.Dispatch<Re
           <ChevronRight className="w-4 h-4 text-text-muted" />
         </span>
       </button>
+
+      {FEATURE_FLAGS.beside && (
+        <button
+          type="button"
+          onClick={() => setPage('beside')}
+          className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left bg-card border border-card-border rounded-xl hover:bg-bg-secondary"
+        >
+          <span className="flex items-center gap-2 min-w-0">
+            <Video className="w-4 h-4 text-accent shrink-0" />
+            <span className="text-sm font-semibold text-text-primary">Beside</span>
+          </span>
+          <ChevronRight className="w-4 h-4 text-text-muted shrink-0" />
+        </button>
+      )}
 
       {/* PCDoc & DevDesk — Commented out for production exploration
       <button

@@ -37,7 +37,7 @@ export async function fetchOllama(
     messages.push({ role: turn.role, content: turn.content });
   }
 
-  const isVisionModel = /vision|llava|moondream|\bvl\b|minicpm|bakllava/i.test(model);
+  const isVisionModel = /vision|llava|moondream|\bvl\b|minicpm|bakllava|qwen3/i.test(model);
   const images = isVisionModel
     ? (attachments || [])
         .filter((file) => file?.data && String(file.mimeType || '').startsWith('image/'))

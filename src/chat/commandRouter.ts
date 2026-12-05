@@ -1,4 +1,4 @@
-import { ALL_COMMANDS, COMMAND_SCHEMAS, SlashCommandType } from './commandSchemas';
+import { ALL_COMMANDS, COMMAND_SCHEMAS, SlashCommandType, WORKSPACE_COMMANDS } from './commandSchemas';
 
 export interface CommandRouteResult {
   isCommand: boolean;
@@ -36,6 +36,10 @@ export function routeCommand(prompt: string): CommandRouteResult {
         break;
       }
     }
+  }
+
+  if (matchedCommand && WORKSPACE_COMMANDS.has(matchedCommand)) {
+    return { isCommand: false, command: null, strippedPrompt: prompt };
   }
 
   if (matchedCommand) {

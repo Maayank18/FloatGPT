@@ -1,100 +1,101 @@
 <div align="center">
   <img src="docs/logo.png" alt="FloatGPT" width="420" />
-
-  <p><strong>A floating desktop assistant for Windows.</strong></p>
-  <p>It stays on the screen. Ask in English or Hinglish, and the answer stays in the chat.</p>
-
+  <h3><strong>Your Omnipresent, Local-First Personal AI Companion</strong></h3>
+  <p>Always on your desktop, never in your way. Chat, circle or underline anything on screen, automate everyday tasks, and keep your notes and research strictly private.</p>
   <p>
-    <img src="https://img.shields.io/badge/Windows-2.3.1-1a73e8?style=flat-square" alt="Windows 2.3.1" />
-    <img src="https://img.shields.io/badge/license-Proprietary-8e918f?style=flat-square" alt="Proprietary license" />
+    <img src="https://img.shields.io/badge/Windows-v2.3.1-1a73e8?style=flat-square" alt="Windows v2.3.1" />
+    <img src="https://img.shields.io/badge/Local--First-Ollama%20%2B%20IndexedDB-10b981?style=flat-square" alt="Local First" />
+    <img src="https://img.shields.io/badge/License-Proprietary-8e918f?style=flat-square" alt="Proprietary license" />
   </p>
-
   <p>
-    <a href="https://floatgpt.vercel.app/">Open the site</a>
+    <a href="https://floatgpt.vercel.app/">Open Playground</a>
     ·
-    <a href="https://github.com/Maayank18/FloatGPT/releases/download/v2.3.1/FloatGPT.Setup.2.3.1.exe">Download for Windows</a>
+    <a href="https://github.com/Maayank18/FloatGPT/releases/download/v2.3.1/FloatGPT.Setup.2.3.1.exe">Download for Windows (v2.3.1)</a>
     ·
-    <a href="https://github.com/Maayank18/FloatGPT">Star the repo</a>
+    <a href="https://github.com/Maayank18/FloatGPT">Star on GitHub</a>
   </p>
 </div>
 
 <div align="center">
-  <img src="docs/screenshots-combined.png" alt="FloatGPT chat, plan, and focus" width="100%" />
+  <img src="docs/screenshots-combined.png" alt="FloatGPT Orb, Chat, Plan, and Focus Workspace" width="100%" />
 </div>
 
-FloatGPT is an orb on the desktop. It sits over your other windows, and `Ctrl+Shift+Space` brings it back from anywhere. The [Playground](https://floatgpt.vercel.app/) is the browser side: plans, API keys, the Guide, and the download.
+Most AI tools force you to stop working, switch to a browser tab, copy-paste context, and wait. **FloatGPT** flips that workflow: a quiet, draggable desktop Orb floats above every window and appears anywhere with **`Ctrl+Shift+Space`**. Whether you are reading a tough paper, debugging code, preparing for a client call, or planning your day, FloatGPT stays right beside your cursor—offline-capable, privacy-first, and built for calm execution.
 
-## What you can ask it to do
+---
 
-| You say | What happens |
-| --- | --- |
-| Open Edge, Settings, or a file on the desktop | The app opens. If it is already open, that window comes forward. |
-| What is on my screen? | The reply names the real window behind the orb. |
-| How much memory is in use? | The number comes back in the chat, including the GB figure. |
-| Type this into the window behind you | The text is pasted there, then the orb returns. |
-| Hold the mic, or hold right-click on the orb | You speak. The answer is spoken back. The mic is not left on. |
-| Keep this PDF, then ask about it later | The file stays available. A file you close stays closed. |
-| Switch on Plan | A plan sentence becomes steps. Chat is the default. Plan is opt-in. |
-| Open Home | Schedule a WhatsApp message, compare shop prices, or open a file in Flowtion. These tools do not change with the model. |
-| Start a new chat | That thread stays its own. Orb chats and Playground chats stay separate. |
-| Show me Lord Rama, or a tiger | An iNaturalist, Wikipedia, or Wikimedia Commons picture, with the source and license under it. |
-| Draw a red house on a quiet street | A new picture from the free drawing model. That scene is not searched. |
-| Draft an email, fill a form, or prompt Cursor | The draft is prepared. Send, submit, and Enter wait until you confirm. |
+## Why People Use FloatGPT Every Day
 
-Plans and settings follow the account. Chats and API keys stay on the device that wrote them. Pictures come from iNaturalist, Wikipedia, Wikimedia Commons, or the free drawing model.
+- **Zero Context Switching:** Summon the Orb over VS Code, PDFs, browsers, or terminals with `Ctrl+Shift+Space`. Dismiss it just as fast.
+- **Visual Understanding on Any App:** With **InkSight**, circle an equation, underline a confusing sentence, or box a UI snippet right on your screen and get a clear breakdown complete with graphs, hand-drawn concept sketches, and code snippets.
+- **Local-First Privacy:** Chats, notes, and documents save instantly on your PC first. Run 100% locally with **Ollama (`qwen2.5-coder:7b`)** with zero cloud API keys, or connect your own **Groq, Gemini, OpenAI, or Anthropic** keys.
+- **Safety-First Desktop Actions:** Launch apps, open websites, check live RAM/CPU/disk diagnostics, or draft emails and Cursor prompts—with built-in guardrails that block destructive commands and hold final submission until you confirm.
 
-## How it is put together
+---
 
-| Layer | What it does |
-| --- | --- |
-| Floating orb | Electron window. React interface. Draggable, always on the desktop, summoned with `Ctrl+Shift+Space`. |
-| Playground | The site and the local studio. Sign-in, plans, keys, Guide, and the Windows download. |
-| On this PC | Fast local reads and writes with IndexedDB. Chats are saved on the device first. |
-| Account | Email or Google. Plans, tasks, and settings are stored for that account. Chat text and API keys are left out. |
-| Models | No key: Qwen 2.5 Coder 7B through Ollama on this PC. Or bring a Groq, Gemini, OpenAI, or Anthropic key. Groq does not draw pictures. |
-| Pictures | An iNaturalist photo when the subject is exactly an animal species, Wikipedia’s lead image for other known subjects, then a Wikimedia Commons file whose title names that subject. An original scene uses the free drawing model. |
-| Desktop actions | A request to open an app or read this PC runs on Windows before any model call. Deleting system files and formatting a drive are blocked. |
-| Confirmed actions | Email opens a draft. A form is filled and left unsubmitted. A Cursor prompt is pasted and Enter is not pressed. Plan mode skips these. |
-| Voice | Speech is written into the composer. Enter sends. Shift+Enter starts a new line. Typed text waits for Enter. |
-| Focus guard | Watches the active window title. A title on your blocklist pulls the orb back into view. |
+## Core Features
 
-Opening an app, reading memory, or showing a known picture does not need a paid key. A cloud key is used only when that chat is set to a cloud provider. The architecture write-up is [Explanation.md](Explanation.md).
+| Feature | What It Does for You | Everyday Example |
+| :--- | :--- | :--- |
+| **Floating AI Orb** | Draggable, always-on-top assistant with instant chat, slash commands (`/diagram`, `/architecture`, `/compare`, `/checklist`, `/research`, `/image`), and Push-to-Talk voice. | Press `Ctrl+Shift+Space`, ask in English, Hindi, or Hinglish, and keep working. |
+| **InkSight** | Right-click the Orb to **circle**, **box**, **underline**, or **handwrite** directly on screen. Renders worked steps, coordinate math graphs, hand-drawn concept/architecture sketches, and copyable code snippets—plus **1-click Save to Notes**. | Underline one technical sentence in an article or handwrite `2x + 5 = 17` to get an instant visual lesson. |
+| **Desktop Glance** | Reads the active window or folder behind the Orb so you never have to copy-paste errors or problem statements. | Ask *"What is on my screen?"* or *"Explain the coding problem behind me."* |
+| **FloatDrop** | Drag and drop any file, text selection, image, or PDF directly onto the Orb to summarize, extract bugs, save to Flowtion, or turn into a task plan. | Drop a long PDF or error log onto the Orb and hit **Summarize** or **Explain Bug**. |
+| **Flowtion Shelf** | Fast on-device knowledge vault for Markdown notes, PDFs, Word documents (`.docx`), and reference snippets with instant local full-text search. | Keep project specs and InkSight study notes searchable offline anytime. |
+| **PreBrief** | Autonomous pre-meeting intelligence that researches a company, stakeholder, and meeting focus in seconds and compiles a one-page executive dossier in Flowtion. | Enter *"Stripe — Partnership Call"* to get a crisp 30-day radar and smart talking points. |
+| **FlowPing** | Schedule WhatsApp reminders and follow-ups by contact or number (`+91`) directly from Home with reliable local scheduling. | Queue a morning client check-in or team reminder while FloatGPT stays open. |
+| **Plan & Recovery** | Opt-in **Plan Mode** converts natural sentences into structured goals, projects, and timestamped tasks synced with your Playground Studio. | Switch on Plan and type *"Prepare launch deck by tomorrow 5 PM."* |
+| **Digital Guardian** | Distraction-aware focus guard that watches your active window title against your blocklist and nudges the Orb back to keep you on task. | Add distracting sites to your focus list during deep-work sprints. |
+| **Google Workspace MCP** | Optional Settings integration to search Gmail, inspect Google Drive files, and draft Google Docs right from chat with explicit safety controls. | Enable Workspace in Settings and ask to find a recent brief or summarize unread threads. |
 
-## Resume lines
+---
 
-These match version 2.3.1. They describe what the software does. They are not benchmark results.
+## Live Examples: Try Asking FloatGPT
 
-- Built FloatGPT, a Windows desktop assistant in Electron 33, React 19, and TypeScript. The orb stays above other windows and returns with Ctrl+Shift+Space. A separate web Playground handles sign-in, the guide, and the installer download.
-- Kept chats on the device with IndexedDB, and synced plans and settings to the signed-in Firebase account. An Orb conversation and a Playground conversation stay separate.
-- Answered app launch, Settings, and memory questions on the PC before calling a model, and sent open chat to Groq, Gemini, OpenAI, Anthropic, or a local Qwen model through Ollama.
-- Showed a known subject from iNaturalist, Wikipedia, or Wikimedia Commons, with the license under the picture, and drew original scenes with a free model. Paid image APIs are not called.
-- Required a later confirmation before sending an email, submitting a form, or pressing Enter in Cursor. Plan mode does not run those actions.
-- Classified generated PowerShell before it ran, and blocked destructive commands such as deleting system files or formatting a drive.
-- Shipped PreBrief executive intelligence powered by Tavily and Flowtion PDF dossiers in 2.3.1, alongside WhatsApp scheduling and local utilities. Live rates and headlines no longer require a Gemini key. The same tools run on Qwen or a saved cloud key.
+| You Ask / Do | What Happens |
+| :--- | :--- |
+| `"Open VS Code"` or `"Open YouTube"` | Launches the app or brings its window forward immediately—no tokens spent. |
+| `"How much RAM and disk space is left?"` | Returns live CPU, memory, and storage telemetry right in chat. |
+| **Right-click Orb → InkSight → Underline a sentence** | Isolates only the underlined phrase and explains it cleanly in Notebook or On-Screen view. |
+| **Hold Right-Click on Orb (Talk)** | Speak naturally; release to send and hear the spoken reply back. |
+| `"/research transformer quantization"` | Pulls real arXiv papers with authors and links directly into chat. |
+| `"/image a quiet desk at sunrise"` | Generates an original image scene, or fetches licensed reference photos from Wikipedia/iNaturalist for real subjects. |
+| **Drop a document onto the Orb** | Summarizes key takeaways, extracts action steps into Plan, or saves straight to Flowtion. |
 
-## Install and run
+---
 
-### Windows app
+## Web Playground & Companion Studio
 
-[Download FloatGPT.Setup.2.3.1.exe](https://github.com/Maayank18/FloatGPT/releases/download/v2.3.1/FloatGPT.Setup.2.3.1.exe)
+The **[FloatGPT Playground](https://floatgpt.vercel.app/)** pairs with the desktop Orb as your full-screen command center:
 
-Windows 10 or 11, 64-bit. The installer is about 100 MB. If SmartScreen says the app is unrecognized, choose **More info**, then **Run anyway**.
+- **Dual-Surface Isolation:** Your desktop Orb chats and Playground Studio workspace stay cleanly separated while keeping plans, goals, and preferences synchronized.
+- **Calm & Flow Modes:** Switch seamlessly between dark obsidian focus (`Calm`) and warm tactile paper (`Flow`).
+- **Interactive Guide & Model Selector:** Configure cloud API keys or pick the right local Ollama model for your laptop's memory (`8 GB` vs `16 GB`).
 
-<div align="center">
-  <img src="docs/warning_1.png" alt="Windows SmartScreen, More info" width="420" />
-  <img src="docs/warning_2.png" alt="Windows SmartScreen, Run anyway" width="420" />
-</div>
+---
 
-The same download, Guide, and sign-in are at [floatgpt.vercel.app](https://floatgpt.vercel.app/).
+## Install & Run
 
-### On your own PC
+### Option 1: Windows Installer (Recommended)
 
-Node.js 20 or newer, [Git](https://git-scm.com), and [Ollama](https://ollama.com). Qwen, DeepSeek, and GPT-OSS need no Ollama account. Kimi K2.6 does: sign in, then Ollama runs it in the cloud.
+Download **[FloatGPT.Setup.2.3.1.exe](https://github.com/Maayank18/FloatGPT/releases/download/v2.3.1/FloatGPT.Setup.2.3.1.exe)** for Windows 10 or 11 (64-bit, ~100 MB).
 
 > [!NOTE]
-> `npm install` installs the project packages. It does not install Ollama or the model. The model stays on disk after you close the terminal.
+> If Windows SmartScreen warns about an unrecognized publisher, click **More info** and then **Run anyway**. You can also download directly from [floatgpt.vercel.app](https://floatgpt.vercel.app/).
 
-**Once**
+<div align="center">
+  <img src="docs/warning_1.png" alt="Windows SmartScreen, More info" width="400" />
+  <img src="docs/warning_2.png" alt="Windows SmartScreen, Run anyway" width="400" />
+</div>
+
+### Option 2: Run From Source (Local-First)
+
+**Prerequisites:** [Node.js 20+](https://nodejs.org/), [Git](https://git-scm.com/), and [Ollama](https://ollama.com/) (for zero-API-key local AI).
+
+> [!TIP]
+> `qwen2.5-coder:7b` (~4.7 GB) runs smoothly on laptops with **8 GB RAM** and requires no API key or Ollama account. Optional models in Settings include `deepseek-r1:8b`, `gpt-oss:20b`, and `kimi-k2.6:cloud`.
+
+**First-time setup:**
 
 ```bash
 git clone https://github.com/Maayank18/FloatGPT.git
@@ -103,19 +104,13 @@ ollama pull qwen2.5-coder:7b
 npm install
 ```
 
-Qwen 2.5 Coder 7B is about 4.7 GB. A PC with 8 GB to 16 GB of RAM can run it smoothly. The download page slider also offers DeepSeek R1 8B (5.2 GB), GPT-OSS 20B (14 GB, 16 GB of memory), and Kimi K2.6, which Ollama runs in the cloud.
-
-**Every later start**
+**Start the Desktop Orb & Playground Studio:**
 
 ```bash
 npm run dev
 ```
 
-That opens the orb and the Playground. Stop it with `Ctrl+C`. The next start is `npm run dev` again.
-
-**A cloud key, if you want one**
-
-Create a `.env` file in the project root. One key is enough. Keys stay on the device where you enter them.
+**Optional cloud providers:** Create a `.env` file in the project root (keys remain strictly on your device):
 
 ```env
 VITE_GROQ_API_KEY=your_groq_key
@@ -124,14 +119,16 @@ VITE_OPENAI_API_KEY=your_openai_key
 VITE_ANTHROPIC_API_KEY=your_anthropic_key
 ```
 
-**Build the installer**
+**Build the Windows installer:**
 
 ```bash
 npm run pack:win
 ```
 
-The file is written to `release/` as `FloatGPT Setup 2.3.1.exe`.
+The packaged installer outputs to `release/` as `FloatGPT Setup 2.3.1.exe`.
+
+---
 
 ## License
 
-FloatGPT is proprietary software. All rights reserved. Designed and developed by Mayank Garg.
+FloatGPT is proprietary software. All rights reserved. Designed and developed by **Mayank Garg**.

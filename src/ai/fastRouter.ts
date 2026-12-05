@@ -20,7 +20,9 @@ import { answerLiveFact } from '../tools/liveFacts';
 import { saveCurrentScreenPdf, wantsScreenPdf } from '../platform/screenPdf';
 import { imageReply, imageSubject } from '../chat/imagePrompt';
 import { creatorAnswer } from './creatorAnswer';
+import { confidentialityReply } from './confidentialityGuard';
 import { renderDrawnImage } from '../chat/imagePainter';
+import { formatWorkspaceReply, workspaceHelp, workspaceRequest } from '../workspace/route';
 
 export interface FastRouteResult {
   handled: boolean;
@@ -35,6 +37,16 @@ const KNOWN_WEBSITES: Record<string, string> = {
   'youtube': 'https://youtube.com',
   'github': 'https://github.com',
   'google': 'https://google.com',
+  'google meet': 'https://meet.google.com',
+  'google calendar': 'https://calendar.google.com',
+  'google maps': 'https://maps.google.com',
+  'google drive': 'https://drive.google.com',
+  'google docs': 'https://docs.google.com',
+  'google sheets': 'https://docs.google.com/spreadsheets',
+  'google slides': 'https://docs.google.com/presentation',
+  'google photos': 'https://photos.google.com',
+  'google classroom': 'https://classroom.google.com',
+  'google translate': 'https://translate.google.com',
   'twitter': 'https://twitter.com',
   'x': 'https://x.com',
   'facebook': 'https://facebook.com',
@@ -110,11 +122,40 @@ const APP_LAUNCH_MAP_MAC: Record<string, string> = {
 /**
  * Checks if the prompt can be satisfied instantly without calling any LLM.
  */
+/** Gmail, Drive, and Docs run only while the Settings switch is on. */
+export async function tryWorkspaceRoute(rawPrompt: string): Promise<FastRouteResult | null> {
+  const cleanedPrompt = rawPrompt.replace(/^(end|\[end\])\s*[:-]?\s*/gi, '').trim();
+  const workspace = workspaceRequest(cleanedPrompt);
+  if (!workspace) return null;
+  const bridge = typeof window !== 'undefined' ? window.electronAPI?.mcp : undefined;
+  let enabled = false;
+  try {
+    enabled = (await bridge?.getWorkspaceStatus())?.enabled === true;
+  } catch {
+    enabled = false;
+  }
+  if (!enabled || !bridge?.executeWorkspaceTool) return { handled: false };
+  if ('help' in workspace) {
+    return { handled: true, message: workspaceHelp(), actionExecuted: 'workspace:help' };
+  }
+  const result = await bridge.executeWorkspaceTool(workspace.tool, workspace.args);
+  return {
+    handled: true,
+    message: formatWorkspaceReply(result),
+    actionExecuted: `workspace:${workspace.tool}`,
+  };
+}
+
 export async function tryFastRoute(rawPrompt: string, state: AppState): Promise<FastRouteResult> {
   // 0. Strip Whisper / speech artifacts like "END", "[END]", "End:" at beginning of prompt
   const cleanedPrompt = rawPrompt
     .replace(/^(end|\[end\])\s*[:-]?\s*/gi, '')
     .trim();
+
+  const protectedReply = confidentialityReply(cleanedPrompt);
+  if (protectedReply) {
+    return { handled: true, message: protectedReply, actionExecuted: 'confidentiality:guard' };
+  }
 
   const normalized = resolveAlias(cleanedPrompt);
   let lower = normalized.toLowerCase();
@@ -131,6 +172,9 @@ export async function tryFastRoute(rawPrompt: string, state: AppState): Promise<
   if (founder) {
     return { handled: true, message: founder, actionExecuted: 'creator' };
   }
+
+  const workspaceFast = await tryWorkspaceRoute(cleanedPrompt);
+  if (workspaceFast?.handled) return workspaceFast;
 
   const picture = imageReply(cleanedPrompt);
   if (picture) {
@@ -585,33 +629,47 @@ export async function tryFastRoute(rawPrompt: string, state: AppState): Promise<
     };
   }
 
-  // ─── 6. Deterministic PDF Generation Fast-Path ──────────────
+  // ─── 6. PDF Generation Fast-Path ────────────────────────────
   if (lower.startsWith('/pdf') || lower.startsWith('make a pdf:') || lower.startsWith('create pdf:')) {
-    const pdfText = rawPrompt.replace(/^\/(pdf|make a pdf:|create pdf:)\s*/i, '').trim() || 'Document created with FloatGPT.';
     const { PdfEngine } = await import('../services/document/pdfEngine');
     const { ArtifactManager } = await import('../services/artifacts/artifactManager');
+    const { blocksFromDraft, draftPdf, isPdfTopic, pdfBody, pdfTopic, titleFromTopic } = await import('../services/document/pdfBrief');
 
-    const blocks = [
-      { type: 'title' as const, text: 'FloatGPT Document' },
-      { type: 'heading2' as const, text: `Generated: ${new Date().toLocaleString()}` },
-      { type: 'divider' as const },
-      { type: 'paragraph' as const, text: pdfText }
-    ];
+    const body = pdfBody(rawPrompt);
+    let draft = body;
+    let title = 'FloatGPT Document';
+    if (!body) {
+      draft = 'Document created with FloatGPT.';
+    } else if (isPdfTopic(body)) {
+      const topic = pdfTopic(body);
+      title = titleFromTopic(topic);
+      try {
+        draft = await draftPdf(topic, state);
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : 'The document could not be written.';
+        return {
+          handled: true,
+          message: `The PDF was not created. ${reason}`,
+          actionExecuted: 'create_pdf_failed'
+        };
+      }
+    }
 
-    const pdfBlob = PdfEngine.createPdf({ title: 'FloatGPT Document' }, blocks);
-    const filename = `FloatGPT_Document_${Date.now()}.pdf`;
+    const shaped = blocksFromDraft(draft, title);
+    const pdfBlob = PdfEngine.createPdf({ title: shaped.title }, shaped.blocks);
+    const safeName = shaped.title.replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 48) || 'FloatGPT_Document';
     const artifact = ArtifactManager.registerArtifact(
-      filename,
+      `${safeName}_${Date.now()}.pdf`,
       'pdf',
       pdfBlob,
-      { source: 'fast_router', generator: 'pdf_engine', deterministic: true }
+      { source: 'fast_router', generator: 'pdf_engine', deterministic: !isPdfTopic(body) }
     );
 
     ArtifactManager.triggerDownload(artifact);
 
     return {
       handled: true,
-      message: `📄 **PDF Created & Downloaded Successfully**\n\n- **File:** \`${artifact.name}\`\n- **Size:** ${(artifact.size / 1024).toFixed(1)} KB\n- **Artifact ID:** \`${artifact.artifactId}\`\n\n*Your browser/desktop has triggered the file download.*`,
+      message: `📄 **PDF Created & Downloaded Successfully**\n\n- **Title:** ${shaped.title}\n- **File:** \`${artifact.name}\`\n- **Size:** ${(artifact.size / 1024).toFixed(1)} KB\n\n*The file is downloading.*`,
       actionExecuted: `create_pdf:${artifact.artifactId}`
     };
   }

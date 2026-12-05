@@ -25,7 +25,7 @@ export interface ScreenSharePrivacyState {
 export interface ElectronAPI {
   // ─── Window Management ─────────────────────────────────────
   getWindowPosition: () => Promise<{ x: number; y: number }>;
-  setWindowPosition: (x: number, y: number) => void; // Swapped to void since it's IPC send now
+  setWindowPosition: (x: number, y: number, size?: { width: number; height: number }) => void;
   snapToBounds: (orbParams?: { orbX: number, orbY: number, orbSize: number }) => Promise<void>;
   getScreenSize: () => Promise<{ width: number; height: number }>;
   resizeWindow: (params: {
@@ -40,6 +40,7 @@ export interface ElectronAPI {
     newOrbX?: number;
     newOrbY?: number;
   }) => Promise<void>;
+  setCallBounds?: (bounds: { x: number; y: number; width: number; height: number }) => Promise<void>;
   setIgnoreMouseEvents: (ignore: boolean, options?: { forward?: boolean }) => void;
   openExternal: (url: string) => Promise<boolean>;
   forceShow: () => Promise<void>;
@@ -65,6 +66,19 @@ export interface ElectronAPI {
   // ─── Feature 4: Desktop Screenshot Vision ─────────────────
   /** Captures a screenshot. Returns base64 PNG data URL or null. */
   captureScreenshot: () => Promise<string | null>;
+  /** Crop the screen behind the orb to a rectangle in window CSS pixels. */
+  captureRegion?: (rect: { x: number; y: number; width: number; height: number; ocr?: boolean }) => Promise<{
+    ok?: boolean;
+    error?: string;
+    image?: string;
+    ocrText?: string;
+    originX?: number;
+    originY?: number;
+    cropWidth?: number;
+    cropHeight?: number;
+  }>;
+  /** Read words from an image the pencil already prepared. No screen capture. */
+  ocrImage?: (dataUrl: string) => Promise<{ ok?: boolean; ocrText?: string }>;
   /** Captures the screen behind the orb and writes a PDF into Downloads. */
   saveScreenPdf: () => Promise<{ ok?: boolean; file?: string }>;
 
@@ -191,10 +205,67 @@ export interface ElectronAPI {
     onLinked?: (callback: (status: WhatsAppLinkStatus) => void) => () => void;
   };
 
+  beside: {
+    start: (name: string) => Promise<{ ok: boolean; discovery?: boolean; name?: string; code?: string; error?: string }>;
+    stop: () => Promise<{ ok: boolean }>;
+    setName: (name: string) => Promise<{ ok: boolean; name?: string }>;
+    call: (target: { address: string; name?: string }) => Promise<{ ok: boolean; error?: string }>;
+    join: (code: string) => Promise<{ ok: boolean; error?: string }>;
+    newCode: () => Promise<{ ok: boolean; code?: string; error?: string }>;
+    send: (message: BesideSignal) => Promise<{ ok: boolean; error?: string }>;
+    hangup: () => Promise<{ ok: boolean }>;
+    openDock?: (payload: { action: 'host' | 'guest'; code?: string; name?: string }) => Promise<{ ok: boolean; already?: boolean; code?: string; error?: string }>;
+    lobby?: (open: boolean) => Promise<{ ok: boolean; dock?: { open: boolean; size?: 'mini' | 'rest' | 'large' } }>;
+    claim?: () => Promise<{ ok: boolean; action?: 'host' | 'guest'; code?: string; name?: string; ownCode?: string }>;
+    endDock?: () => Promise<{ ok: boolean }>;
+    dockStatus?: () => Promise<{ open: boolean; size?: 'mini' | 'rest' | 'large' }>;
+    showDock?: () => Promise<{ ok: boolean; size?: 'mini' | 'rest' | 'large' }>;
+    setDockSize?: (size: 'mini' | 'rest' | 'large') => Promise<{ ok: boolean; size?: 'mini' | 'rest' | 'large' }>;
+    moveDock?: (x: number, y: number) => void;
+    onEvent: (callback: (event: BesideEvent) => void) => () => void;
+    onDock?: (callback: (status: { open: boolean; size?: 'mini' | 'rest' | 'large' }) => void) => () => void;
+    onLocalEnd?: (callback: () => void) => () => void;
+  };
+
+  mcp?: {
+    getWorkspaceStatus: () => Promise<{ enabled: boolean; connected: boolean; email?: string; error?: string; readOnly?: boolean }>;
+    toggleWorkspace: (enabled: boolean) => Promise<{ enabled: boolean; connected: boolean; email?: string; error?: string }>;
+    connectWorkspace: (credentials: { clientId: string; clientSecret: string }) => Promise<{ ok: boolean; email?: string; error?: string }>;
+    disconnectWorkspace: () => Promise<{ ok: boolean }>;
+    executeWorkspaceTool: (toolName: string, args: Record<string, unknown>, approved?: boolean) => Promise<{
+      ok?: boolean;
+      needsApproval?: boolean;
+      tool?: string;
+      args?: Record<string, unknown>;
+      summary?: string;
+      text?: string;
+      error?: string;
+    }>;
+  };
+
   clipboard?: {
     writeText: (text: string) => Promise<{ ok: boolean; error?: string }>;
     readText: () => Promise<string>;
   };
+}
+
+export interface BesideSignal {
+  t: string;
+  sdp?: string;
+  name?: string;
+  id?: string;
+  c?: RTCIceCandidateInit;
+}
+
+export interface BesideEvent {
+  kind: 'peers' | 'phase' | 'signal' | 'closed' | 'code';
+  peers?: { id: string; name: string; ip: string }[];
+  code?: string;
+  phase?: 'idle' | 'ringing' | 'incoming';
+  peerName?: string;
+  peerId?: string;
+  error?: string;
+  message?: BesideSignal;
 }
 
 export interface WhatsAppLinkNotice {

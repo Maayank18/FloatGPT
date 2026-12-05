@@ -63,11 +63,19 @@ import { normalizeUtterance } from './naturalLanguage';
  * Deterministic detection for OS-level diagnostic and inspection queries.
  * Covers Battery, Desktop Folders, Screen Recordings, RAM Hogs, Task Manager, CPU, and System status.
  */
+/** A pasted exam item is a question for the model, not a live reading of this PC. */
+function looksLikeStudyQuestion(original: string): boolean {
+  if (/\b(mcq|multiple[- ]choice|which of the following)\b/.test(original)) return true;
+  const options = original.match(/(?:^|\n|\s)[-*]?\s*[a-d][.)]\s+/gi);
+  return (options?.length || 0) >= 3;
+}
+
 export function detectSystemDiagIntent(raw: string): DiagKind | null {
   const original = String(raw || '').toLowerCase();
   const q = normalizeUtterance(raw) || original;
   if (!q) return null;
   if (/\bramadan\b/.test(original)) return null;
+  if (looksLikeStudyQuestion(original)) return null;
 
   const mentionsDesktop = /\b(desktop|deskop|deskto)\b/.test(q);
   const mentionsFolder = /\b(folder|folders|directory|directories)\b/.test(q);
@@ -127,7 +135,9 @@ export function detectSystemDiagIntent(raw: string): DiagKind | null {
 
   const ramWord = /\b(ram|memory|physical memory)\b/.test(q);
   const ramAsk =
-    /\b(how much|usage|used|use|using|occupied|available|free|left|check|status|currently|kitni|kitna|kitne|rahi|raha)\b/.test(q)
+    /\b(how much|usage|used|using|occupied|available|free|left|check|status|currently|kitni|kitna|kitne|rahi|raha)\b/.test(q)
+    || /\b(?:ram|memory)\s+use\b/.test(q)
+    || /\b(?:in use|being used)\b/.test(q)
     || /^(ram|memory|ram usage|memory usage|check ram)$/i.test(q);
 
   if (ramWord && ramAsk && !/\b(usb|sd card|flash drive)\b/.test(q)) {

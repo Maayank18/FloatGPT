@@ -4,6 +4,7 @@ import { COMMAND_GROUPS, COMMAND_SCHEMAS } from '../../../../src/chat/commandSch
 import { SHOW_MACOS_ON_SITE } from '../config/publicRelease';
 import { LOCAL_MODELS, ModelPick, setupCommands } from '../components/ModelPick';
 import { useSiteMode } from '../site/siteMode';
+import { SiteFooter } from '../site/SiteFooter';
 
 const EVERY_TIME = 'npm run dev';
 const MAC_FIX = 'xattr -cr /Applications/FloatGPT.app';
@@ -193,14 +194,15 @@ export const ManualView = ({ onOpenDownload, onOpenKeys }) => {
         nav: 'Home & Utilities',
         title: 'Home, WhatsApp, Prices, and PC Doctor',
         answer: 'Central desktop hub for executive productivity, automated messaging, and system health.',
-        keywords: 'home whatsapp flowping schedule message price compare flowtion pdf notes pc doctor pcdoctor guardian mute bell',
+        keywords: 'home whatsapp flowping schedule message price compare flowtion pdf notes pc doctor pcdoctor guardian mute bell beside video call',
         body: (
           <ol className="space-y-3">
             <Step n="1"><strong className="font-semibold text-text-primary">FlowPing WhatsApp:</strong> Schedule messages with a date, clock time, and international number (+91). Messages queue locally and send reliably at the exact scheduled epoch.</Step>
-            <Step n="2"><strong className="font-semibold text-text-primary">Price Comparison:</strong> Enter any product name to aggregate current prices across major verified retailers, highlighting the best deals with direct links.</Step>
-            <Step n="3"><strong className="font-semibold text-text-primary">Flowtion Local Shelf:</strong> Store meeting briefs, PDFs, Word docs, code snippets, and private markdown notes safely on this PC.</Step>
-            <Step n="4"><strong className="font-semibold text-text-primary">PC Doctor & Digital Guardian:</strong> Monitor system CPU/RAM metrics and enforce distraction-free focus during deep work sessions.</Step>
-            <Step n="5"><strong className="font-semibold text-text-primary">Notification Bell:</strong> Toggle notification sound and orb badge counter whenever you need silent execution.</Step>
+            {/* PriceLens hidden for now via FEATURE_FLAGS.priceLens */}
+            <Step n="2"><strong className="font-semibold text-text-primary">Flowtion Local Shelf:</strong> Store meeting briefs, PDFs, Word docs, code snippets, and private markdown notes safely on this PC.</Step>
+            <Step n="3"><strong className="font-semibold text-text-primary">PC Doctor & Digital Guardian:</strong> Monitor system CPU/RAM metrics and enforce distraction-free focus during deep work sessions.</Step>
+            <Step n="4"><strong className="font-semibold text-text-primary">Notification Bell:</strong> Toggle notification sound and orb badge counter whenever you need silent execution.</Step>
+            {/* Beside hidden for now via FEATURE_FLAGS.beside */}
           </ol>
         ),
       },
@@ -315,7 +317,7 @@ export const ManualView = ({ onOpenDownload, onOpenKeys }) => {
             <div className="rounded-xl border border-card-border bg-card p-4">
               <p className="font-semibold text-text-primary">Can I use FloatGPT completely offline?</p>
               <p className="mt-1 text-[13px] leading-relaxed text-text-secondary">
-                Yes! With Ollama installed and a model like Qwen 2.5 Coder 7B pulled, FloatGPT operates 100% locally with zero internet connection required.
+                Yes! With Ollama installed and Qwen 3.5 4B pulled, FloatGPT operates 100% locally with zero internet connection required.
               </p>
             </div>
           </div>
@@ -527,6 +529,9 @@ export const ManualView = ({ onOpenDownload, onOpenKeys }) => {
             </div>
           )}
         </div>
+      </div>
+      <div className="mx-auto w-full max-w-6xl px-5 pb-10 md:px-8 lg:px-10">
+        <SiteFooter />
       </div>
     </div>
   );

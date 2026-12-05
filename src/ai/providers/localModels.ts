@@ -1,11 +1,11 @@
 /** Open models the on-PC path can run. Sizes are the Ollama library figures. */
 export const LOCAL_MODELS = [
   {
-    id: 'qwen2.5-coder:7b',
+    id: 'qwen3.5:4b',
     name: 'Qwen',
-    detail: '2.5 Coder 7B',
-    pull: 'ollama pull qwen2.5-coder:7b',
-    download: '4.7 GB',
+    detail: '3.5 4B',
+    pull: 'ollama pull qwen3.5:4b',
+    download: '3.4 GB',
     memory: '8 GB of memory can run it',
   },
   {

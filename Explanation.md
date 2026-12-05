@@ -88,7 +88,7 @@ Local read and write happen first. A completed task is not moved back to planned
 
 | Provider | Role |
 | --- | --- |
-| Ollama, Qwen 2.5 Coder 7B | Chat with no API key. The model is about 4.7 GB. `npm install` does not download it. |
+| Ollama, Qwen 3.5 4B | Chat with no API key, including a dropped image. The model is about 3.4 GB. `npm install` does not download it. |
 | Groq, Gemini, OpenAI, Anthropic | Cloud chat when a key is saved on the device. A rate limit moves to the next saved key for that provider. |
 | Pollinations Flux | Free drawing for an original scene only. |
 | iNaturalist, Wikipedia, and Wikimedia Commons | Free pictures of a known subject. No API key. |

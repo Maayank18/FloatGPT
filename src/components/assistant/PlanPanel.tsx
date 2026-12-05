@@ -485,6 +485,20 @@ export function PlanPanel({
     : heroTask
     ? activeState.goals.find((g) => g.id === heroTask.projectId)
     : null;
+  const heroSteps = heroProject
+    ? (() => {
+        const tasks = (activeState.tasks || []).filter(
+          (t) => t.projectId === heroProject.id && t.status !== 'Archived'
+        );
+        const done = tasks
+          .filter((t) => t.status === 'Completed')
+          .sort((a, b) => (a.completedAt || 0) - (b.completedAt || 0));
+        const open = orderSteps(tasks.filter((t) => t.status !== 'Completed'));
+        return [...done, ...open];
+      })()
+    : [];
+  const heroIndex = heroTask ? heroSteps.findIndex((step) => step.id === heroTask.id) : -1;
+  const heroStepLabel = heroIndex >= 0 ? `Step ${heroIndex + 1} of ${heroSteps.length}` : '';
 
   return (
     <div className="flex-1 overflow-y-auto p-3.5 space-y-3.5 bg-bg">
@@ -507,47 +521,45 @@ export function PlanPanel({
         </div>
       )}
 
-      {/* Modern Plan Header & Controls */}
-      <div className="flex items-center justify-between gap-2 pb-1">
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5">
+      {/* Plan header. One accent button, so the eye lands on New Goal. */}
+      <div className="flex flex-wrap items-center gap-2 pb-0.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5">
             <FolderKanban className="w-4 h-4 text-accent shrink-0" />
             <h2 className="text-xs font-bold uppercase tracking-wider text-text-primary">
               Plan
             </h2>
           </div>
 
-          {/* Segmented View Switcher */}
-          <div className="flex items-center bg-panel p-0.5 rounded-lg border border-card-border text-[11px]">
+          <div className="flex shrink-0 items-center rounded-lg border border-card-border bg-panel p-0.5 text-[10px]">
             <button
               type="button"
               onClick={() => setViewTab('active')}
-              className={`px-2.5 py-0.5 rounded-md font-semibold transition-all cursor-pointer ${
+              className={`whitespace-nowrap rounded-md px-2 py-1 font-semibold transition-all cursor-pointer ${
                 viewTab === 'active'
-                  ? 'bg-accent text-white shadow-xs'
+                  ? 'bg-bg text-text-primary shadow-xs'
                   : 'text-text-muted hover:text-text-primary'
               }`}
             >
-              Active ({activeGoals.filter((g) => g.status !== 'Completed' && (g.progress || 0) < 100).length})
+              Active {activeGoals.filter((g) => g.status !== 'Completed' && (g.progress || 0) < 100).length}
             </button>
             {completedGoalsCount > 0 && (
               <button
                 type="button"
                 onClick={() => setViewTab('archived')}
-                className={`px-2.5 py-0.5 rounded-md font-semibold transition-all cursor-pointer ${
+                className={`whitespace-nowrap rounded-md px-2 py-1 font-semibold transition-all cursor-pointer ${
                   viewTab === 'archived'
-                    ? 'bg-accent text-white shadow-xs'
+                    ? 'bg-bg text-text-primary shadow-xs'
                     : 'text-text-muted hover:text-text-primary'
                 }`}
               >
-                Done ({completedGoalsCount})
+                Done {completedGoalsCount}
               </button>
             )}
           </div>
         </div>
 
-        {/* Action Buttons */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="ml-auto flex items-center gap-1.5 shrink-0">
           {hasCompletedItems && !isHistoryView && (
             <button
               type="button"
@@ -670,30 +682,33 @@ export function PlanPanel({
           }`}
         >
           {/* Top Focus Header */}
-          <div className="flex items-center justify-between gap-2 border-b border-card-border/60 pb-2">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span
-                className={`flex h-2 w-2 rounded-full ${
-                  urgentHot
-                    ? 'bg-danger animate-pulse'
-                    : urgentWarn
-                    ? 'bg-warning animate-pulse'
-                    : 'bg-accent'
-                }`}
-              />
-              <span className="text-[10px] font-bold uppercase tracking-wider text-text-primary">
-                {urgentHot ? 'Urgent Focus' : 'Current Focus'}
-              </span>
-              {heroGoal && (
-                <span className="text-[10px] text-text-muted truncate max-w-[150px]">
-                  · {heroGoal.title}
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span
+                  className={`flex h-2 w-2 shrink-0 rounded-full ${
+                    urgentHot
+                      ? 'bg-danger animate-pulse'
+                      : urgentWarn
+                      ? 'bg-warning animate-pulse'
+                      : 'bg-accent'
+                  }`}
+                />
+                <span className="text-[10px] font-bold uppercase tracking-wider text-text-primary">
+                  {urgentHot ? 'Urgent Focus' : 'Do this now'}
                 </span>
+                {heroStepLabel && (
+                  <span className="text-[10px] font-medium text-text-muted">{heroStepLabel}</span>
+                )}
+              </div>
+              {heroGoal && (
+                <p className="mt-1 text-[10px] leading-snug text-text-muted">{heroGoal.title}</p>
               )}
             </div>
 
             {urgent && (
               <span
-                className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                className={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full border ${
                   urgentHot
                     ? 'border-danger/30 bg-danger/10 text-danger'
                     : urgentWarn
@@ -706,8 +721,7 @@ export function PlanPanel({
             )}
           </div>
 
-          {/* Task Headline */}
-          <p className="text-sm font-bold text-text-primary leading-snug">
+          <p className="text-[13px] font-semibold text-text-primary leading-snug">
             {(urgent?.task || nextStep)?.title}
           </p>
 
@@ -752,7 +766,7 @@ export function PlanPanel({
 
           {/* Action Row */}
           {nextStep && !isHistoryView && (
-            <div className="flex items-center justify-between pt-1">
+            <div className="flex items-center justify-between pt-0.5">
               <button
                 type="button"
                 onClick={() => handleTaskCheck(nextStep.id, nextStep.status)}
@@ -764,6 +778,11 @@ export function PlanPanel({
 
               <ExplainPopover task={nextStep} state={state} context="Focus" />
             </div>
+          )}
+          {nextStep && heroSteps.length > 1 && (
+            <p className="text-[10px] leading-snug text-text-muted">
+              The list below is the rest of this plan. Mark this step done and the next one moves up.
+            </p>
           )}
         </div>
       )}
@@ -862,7 +881,7 @@ export function PlanPanel({
                         }`}
                       />
                       <h3
-                        className={`text-xs font-bold leading-snug truncate ${
+                        className={`text-[13px] font-semibold leading-snug line-clamp-2 ${
                           isCompleted ? 'text-text-muted line-through' : 'text-text-primary'
                         }`}
                       >
@@ -880,8 +899,8 @@ export function PlanPanel({
 
                   {/* Progress Badge & Action Buttons */}
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full border border-card-border bg-panel text-text-secondary">
-                      {mine.length ? `${doneCount}/${mine.length} Done` : `${goal.progress || 0}%`}
+                    <span className="text-[10px] font-medium text-text-muted whitespace-nowrap">
+                      {mine.length ? `${doneCount} of ${mine.length}` : `${goal.progress || 0}%`}
                     </span>
 
                     {!isHistoryView && (
@@ -919,6 +938,10 @@ export function PlanPanel({
                   <p className="text-xs text-text-secondary pl-1">
                     No steps generated yet. Enter your smallest next step below.
                   </p>
+                )}
+
+                {projects.length > 0 && (
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-text-muted">Steps</p>
                 )}
 
                 {/* Stepper Timeline */}
@@ -1012,9 +1035,7 @@ export function PlanPanel({
                               <div
                                 key={step.id}
                                 className={`relative flex items-start gap-2.5 rounded-lg transition-colors ${
-                                  current
-                                    ? 'border border-accent/30 bg-accent/5 p-2 -ml-2 shadow-xs'
-                                    : 'p-0.5'
+                                  current ? 'bg-accent/5 px-2 py-1.5 -ml-2' : 'px-0.5 py-0.5'
                                 }`}
                               >
                                 {/* Step status bubble */}
@@ -1057,8 +1078,8 @@ export function PlanPanel({
                                     </span>
 
                                     {current && !isHistoryView && (
-                                      <span className="shrink-0 text-[9px] font-bold uppercase tracking-wider text-accent bg-accent/10 px-1.5 py-0.5 rounded border border-accent/25">
-                                        Next
+                                      <span className="shrink-0 text-[9px] font-bold uppercase tracking-wider text-accent">
+                                        Now
                                       </span>
                                     )}
                                   </div>
@@ -1080,7 +1101,7 @@ export function PlanPanel({
                                     </div>
                                   )}
 
-                                  {current && !isHistoryView && (
+                                  {current && !isHistoryView && step.id !== nextStep?.id && (
                                     <div className="flex items-center gap-2 mt-1.5">
                                       <button
                                         type="button"
@@ -1127,7 +1148,7 @@ export function PlanPanel({
                     <button
                       type="submit"
                       disabled={!stepDrafts[goal.id]?.trim()}
-                      className="px-3 py-1.5 bg-accent hover:bg-accent-hover disabled:opacity-40 text-white text-xs font-semibold rounded-lg transition-colors shrink-0 shadow-xs cursor-pointer"
+                      className="px-2.5 py-1.5 border border-card-border bg-panel hover:bg-panel-hover disabled:opacity-40 text-text-secondary text-xs font-semibold rounded-lg transition-colors shrink-0 cursor-pointer"
                     >
                       Add
                     </button>

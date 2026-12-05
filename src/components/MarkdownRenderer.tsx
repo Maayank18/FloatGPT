@@ -3,9 +3,11 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Copy, Check } from 'lucide-react';
 import { SecurityPromptCard } from './assistant/SecurityPromptCard';
+import { WorkspaceApprovalCard } from './assistant/WorkspaceApprovalCard';
 import { analyzeCommandSecurity } from '../agent/securityGuard';
 
 const SECURITY_CARD_REGEX = /<!--\s*SECURITY_PROMPT_CARD:\s*(\{.*?\})\s*-->/s;
+const WORKSPACE_CARD_REGEX = /<!--\s*WORKSPACE_APPROVAL:([^>]+?)\s*-->/;
 
 function CopyableBlock({ children, className = '' }: { children: React.ReactNode, className?: string }) {
   const [copied, setCopied] = useState(false);
@@ -82,6 +84,28 @@ function ChatImage({ src, alt }: { src?: string; alt?: string }) {
 }
 
 export const MarkdownRenderer = React.memo(function MarkdownRenderer({ content }: { content: string }) {
+  const workspaceMatch = (content || '').match(WORKSPACE_CARD_REGEX);
+  if (workspaceMatch) {
+    let card: { tool: string; summary: string; args: Record<string, unknown> } | null = null;
+    try {
+      const parsed = JSON.parse(decodeURIComponent(workspaceMatch[1]));
+      if (parsed?.tool && parsed?.summary) {
+        card = { tool: String(parsed.tool), summary: String(parsed.summary), args: parsed.args || {} };
+      }
+    } catch {
+      card = null;
+    }
+    const before = content.slice(0, workspaceMatch.index);
+    const after = content.slice(workspaceMatch.index! + workspaceMatch[0].length);
+    return (
+      <div className="flex flex-col gap-1">
+        {before.trim() && <MarkdownRenderer content={before} />}
+        {card && <WorkspaceApprovalCard tool={card.tool} summary={card.summary} args={card.args} />}
+        {after.trim() && <MarkdownRenderer content={after} />}
+      </div>
+    );
+  }
+
   // Check if this message contains an embedded Security Prompt Card
   const match = (content || '').match(SECURITY_CARD_REGEX);
 

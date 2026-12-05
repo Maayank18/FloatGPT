@@ -20,11 +20,11 @@ export function wantsSpokenAnswer(text: string): boolean {
  * or code they want written.
  */
 export function wantsLongAnswer(text: string): boolean {
-  return /\b(in detail|detailed|elaborate|in depth|step by step|essay|long explanation|full explanation|explain fully|explain|how|why|compare|comparison|difference|versus|\bvs\b|walk me through|break down|breakdown|write the code|full code|complete code|implement|paragraphs?|leetcode|class\s+solution)\b/i.test(text);
+  return /\b(in detail|detailed|elaborate|in depth|step by step|essay|long explanation|full explanation|explain fully|explain|how|why|compare|comparison|difference|versus|\bvs\b|walk me through|break down|breakdown|write the code|full code|complete code|implement|paragraphs?|leetcode|class\s+solution|summarize|summary|important details|what needs attention)\b/i.test(text);
 }
 
-/** Short factual replies stay small so the answer returns quickly. */
+/** Short factual replies stay small so the answer returns quickly. The ceiling still has to finish the last bullet. */
 export function chatReplyBudget(text: string): { maxTokens: number; temperature: number } {
-  if (wantsLongAnswer(text)) return { maxTokens: 1200, temperature: 0.4 };
-  return { maxTokens: 280, temperature: 0.3 };
+  if (wantsLongAnswer(text)) return { maxTokens: 1600, temperature: 0.4 };
+  return { maxTokens: 700, temperature: 0.3 };
 }

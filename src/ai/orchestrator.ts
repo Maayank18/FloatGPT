@@ -26,11 +26,14 @@ import { analyzeCommandSecurity } from '../agent/securityGuard';
 import { detectPlatform } from '../platform';
 import { tryFastRoute } from './fastRouter';
 import { creatorAnswer } from './creatorAnswer';
+import { CONFIDENTIALITY_RULE, confidentialityReply, sanitizeConfidentialOutput } from './confidentialityGuard';
 import { resolveProviderKeyPool, getAvailableProviderPool } from './config/keyPool';
 import { detectSystemDiagIntent, runSystemDiagnostics, looksLikeMemoryScript } from '../platform/osDiagnostics';
 import { looksLikeOsDump, executeLocalOsIntent } from '../platform/osLaunch';
 import { inspectLocalModel, localFailureMessage, resolveChatRoute } from './providers/localModel';
 import { chatReplyBudget, wantsLongAnswer } from '../lib/answerShape';
+import { briefCloudModel } from '../orb/floatDrop';
+import { inUserLanguage, languageRule } from './prompts/language';
 import { cleanLiveQuery, collectLive } from '../live/liveFeed';
 
 /**
@@ -49,6 +52,9 @@ export async function generateAIResponse(
 
   const founder = creatorAnswer(prompt);
   if (founder) return { message: founder };
+
+  const protectedReply = confidentialityReply(prompt);
+  if (protectedReply) return { message: protectedReply };
 
   const researchRoute = routeCommand(prompt);
   if (researchRoute.command === 'research') {
@@ -172,10 +178,13 @@ export async function generateAIResponse(
   try {
     // ─── 2. Intercept Slash Commands ─────────────────────────────
     const slashResult = processSlashCommand(prompt, state);
+    const isDropBrief = prompt.includes('[FLOATGPT_DROP_BRIEF]');
 
     // ─── 3. Classify Intent ──────────────────────────────────────
     let mode: AIIntentMode = 'general_chat';
-    if (planOnly) {
+    if (isDropBrief) {
+      mode = 'general_chat';
+    } else if (planOnly) {
       mode = /\b(add|update|reschedule|mark|complete|finish|defer|rename|move|push)\b.{0,40}\b(task|goal|project|deadline|todo)\b/i.test(prompt)
         ? 'plan_update'
         : 'plan_create';
@@ -205,7 +214,7 @@ export async function generateAIResponse(
 
     const requiresJson = slashResult.isCommand ? false : (mode === 'plan_create' || mode === 'plan_update');
 
-    const historyTurns = overrideConfig?.skipHistory || isDesktopGlance || slashResult.isCommand
+    const historyTurns = overrideConfig?.skipHistory || isDesktopGlance || isDropBrief || slashResult.isCommand
       ? 0
       : overrideConfig?.isOsAgent
         ? 2
@@ -233,6 +242,7 @@ export async function generateAIResponse(
 
     // ─── 7. Contextual RAG Injection ─────────────────────────────
     let finalPrompt = !planOnly && slashResult.isCommand ? slashResult.strippedPrompt : prompt;
+    if (isDropBrief) finalPrompt = finalPrompt.replace('[FLOATGPT_DROP_BRIEF]', '').trim();
     if (!planOnly && slashResult.isCommand && slashResult.command && isModelSlash(prompt)) {
       const subject = slashSubject(slashResult.command, slashResult.strippedPrompt, transcript);
       if (!subject) return { message: missingSlashHelp(slashResult.command) };
@@ -240,7 +250,8 @@ export async function generateAIResponse(
     }
     let finalAttachments = attachments ? [...attachments] : [];
 
-    const skipDocument = slashResult.command === 'rewrite'
+    const skipDocument = isDropBrief
+      || slashResult.command === 'rewrite'
       || slashResult.command === 'one-liner'
       || slashResult.command === 'image'
       || slashResult.command === 'translate'
@@ -254,7 +265,7 @@ export async function generateAIResponse(
 
     // ─── 8. Gated Tool Schema Attachment ─────────────────────────
     const lowerPrompt = prompt.toLowerCase();
-    const requiresOsTool = !planOnly && !isDesktopGlance && (overrideConfig?.isOsAgent ||
+    const requiresOsTool = !planOnly && !isDesktopGlance && !isDropBrief && (overrideConfig?.isOsAgent ||
       (!slashResult.isCommand && !requiresJson && (
         /\b(open|launch|start|kholo|run)\b/i.test(lowerPrompt)
         || /\b(whatsapp|youtube|spotify|calculator|notepad|settings|chrome|edge|browser|terminal|cmd|powershell|explorer|word|excel|code)\b/i.test(lowerPrompt)
@@ -300,6 +311,11 @@ export async function generateAIResponse(
       else dynamicMaxTokens = 600;
     } else if (requiresJson) {
       dynamicMaxTokens = 2048;
+    } else if (isDropBrief) {
+      dynamicMaxTokens = 320;
+      replyTemperature = 0.3;
+      systemInstruction = 'You answer directly, the way a normal assistant would. A word, a phrase, or a short statement gets a clear explanation of what it means. A longer passage gets a short brief of what that passage says, without adding facts that are not written in it. Do not refuse a normal word, sentence, or piece of writing. No title and no greeting.';
+      model = briefCloudModel(providerId, model, route.local);
     } else if (isDesktopGlance) {
       dynamicMaxTokens = 384;
     } else if (requiresOsTool) {
@@ -338,11 +354,17 @@ export async function generateAIResponse(
         liveBrief = '';
       }
       if (!liveBrief) {
-        return { message: 'I could not find a live source for that. Try a headline, a rate, or a more specific topic.' };
+        return { message: inUserLanguage(prompt, {
+          english: 'I could not find a live source for that. Try a headline, a rate, or a more specific topic.',
+          hindi: 'इसके लिए कोई लाइव स्रोत नहीं मिला। कोई खबर, दर, या और स्पष्ट विषय लिखें।',
+          hinglish: 'Iske liye koi live source nahi mila. Koi headline, rate, ya zyada clear topic likho.',
+        }) };
       }
       finalPrompt = `${finalPrompt}\n\nLIVE SOURCES\n${liveBrief}\n\nAnswer only from these live lines for anything that changes: news, rates, dates, and names in the headlines. Name the source. If a detail is not in the lines, say it was not in the live results. Do not invent a headline or a number.`;
       systemInstruction += '\n\nThe user asked for live information. Use the LIVE SOURCES in the message. Do not replace them with older knowledge.';
     }
+
+    systemInstruction += `\n\n${languageRule(prompt, requiresJson)}\n\n${CONFIDENTIALITY_RULE}`;
 
     // ─── 11. Execute Model Call with Bounded Retries ─────────────
     const result = await executeWithFallback(
@@ -362,7 +384,7 @@ export async function generateAIResponse(
         useWebSearch: useWebSearch || (slashResult.isCommand && slashResult.command === 'research'),
         tools 
       },
-      route.local ? 0 : 2
+      route.local ? 0 : isDropBrief ? 1 : 2
     );
 
     if (route.local && typeof result?.message === 'string' && result.message.includes('AI Service Error')) {
@@ -493,6 +515,10 @@ export async function generateAIResponse(
       }
     }
 
+    if (typeof result?.message === 'string') {
+      result.message = sanitizeConfidentialOutput(result.message);
+    }
+
     const duration = Date.now() - startTime;
     AILogger.logSuccess(provider.id, duration);
 
@@ -515,7 +541,8 @@ export async function generateAIResponse(
         return { message: diagMsg };
       } catch {}
     }
-    AILogger.logFailure(provider?.id || providerId, error.message, false);
-    throw new Error(error.message || "Failed to generate AI response.");
+    const safeErr = sanitizeConfidentialOutput(error?.message || '');
+    AILogger.logFailure(provider?.id || providerId, safeErr, false);
+    throw new Error(safeErr || "Failed to generate AI response.");
   }
 }

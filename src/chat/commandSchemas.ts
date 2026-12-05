@@ -17,7 +17,11 @@ export type SlashCommandType =
   | 'next'
   | 'image'
   | 'note'
-  | 'pdf';
+  | 'pdf'
+  | 'gmail'
+  | 'drive'
+  | 'docs'
+  | 'workspace';
 
 export interface CommandSchema {
   command: SlashCommandType;
@@ -124,6 +128,30 @@ export const COMMAND_SCHEMAS: Record<SlashCommandType, CommandSchema> = {
     description: 'A simple PDF download',
     aliases: ['doc'],
     local: true
+  },
+  gmail: {
+    command: 'gmail',
+    description: 'Search Gmail',
+    aliases: [],
+    local: true
+  },
+  drive: {
+    command: 'drive',
+    description: 'Search Google Drive',
+    aliases: [],
+    local: true
+  },
+  docs: {
+    command: 'docs',
+    description: 'Read a Google Doc',
+    aliases: [],
+    local: true
+  },
+  workspace: {
+    command: 'workspace',
+    description: 'Gmail, Drive, and Docs',
+    aliases: [],
+    local: true
   }
 };
 
@@ -131,10 +159,13 @@ export const COMMAND_GROUPS: { label: string; commands: SlashCommandType[] }[] =
   { label: 'Write', commands: ['summary', 'rewrite', 'translate', 'email', 'one-liner', 'bullets', 'checklist', 'define'] },
   { label: 'Think', commands: ['plan', 'review', 'research', 'compare', 'next'] },
   { label: 'Show', commands: ['table', 'diagram', 'architecture', 'image'] },
-  { label: 'Keep', commands: ['note', 'pdf'] },
+  { label: 'Keep', commands: ['note', 'pdf', 'gmail', 'drive', 'docs', 'workspace'] },
 ];
 
 export const ALL_COMMANDS = Object.keys(COMMAND_SCHEMAS) as SlashCommandType[];
+
+/** Shown and handled only while Google Workspace is switched on in Settings. */
+export const WORKSPACE_COMMANDS = new Set<SlashCommandType>(['gmail', 'drive', 'docs', 'workspace']);
 
 function commandOrder(): SlashCommandType[] {
   const grouped = new Set(COMMAND_GROUPS.flatMap((group) => group.commands));
@@ -145,12 +176,13 @@ function commandOrder(): SlashCommandType[] {
 }
 
 /** Commands for the slash menu. A name that starts with the letters comes before an alias that does. */
-export function slashMenuCommands(typed: string): SlashCommandType[] {
+export function slashMenuCommands(typed: string, options?: { workspace?: boolean }): SlashCommandType[] {
   const query = typed.trim().toLowerCase().replace(/^\//, '');
   const needle = `/${query}`;
   const named: SlashCommandType[] = [];
   const aliased: SlashCommandType[] = [];
   for (const cmd of commandOrder()) {
+    if (WORKSPACE_COMMANDS.has(cmd) && options?.workspace !== true) continue;
     if (`/${cmd}`.startsWith(needle)) named.push(cmd);
     else if (COMMAND_SCHEMAS[cmd].aliases.some((alias) => `/${alias}`.startsWith(needle))) aliased.push(cmd);
   }
@@ -158,8 +190,11 @@ export function slashMenuCommands(typed: string): SlashCommandType[] {
 }
 
 /** True when the box already holds a whole command, such as /image or /img. */
-export function isExactSlashCommand(typed: string): boolean {
+export function isExactSlashCommand(typed: string, options?: { workspace?: boolean }): boolean {
   const name = typed.trim().toLowerCase().replace(/^\//, '');
   if (!name || /\s/.test(name)) return false;
-  return ALL_COMMANDS.some((cmd) => cmd === name || COMMAND_SCHEMAS[cmd].aliases.includes(name));
+  return ALL_COMMANDS.some((cmd) => {
+    if (WORKSPACE_COMMANDS.has(cmd) && options?.workspace !== true) return false;
+    return cmd === name || COMMAND_SCHEMAS[cmd].aliases.includes(name);
+  });
 }

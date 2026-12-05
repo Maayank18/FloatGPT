@@ -11,6 +11,10 @@ assert.equal(summary.strippedPrompt, 'the launch plan');
 assert.equal(isModelSlash('/rewrite open settings'), true);
 assert.equal(isModelSlash('/note buy milk'), false);
 assert.equal(isModelSlash('/pdf weekly update'), false);
+assert.equal(isModelSlash('/gmail unread from marketing'), false);
+assert.equal(isModelSlash('/drive Q3 revenue'), false);
+assert.equal(routeCommand('/gmail unread from marketing').isCommand, false);
+assert.equal(routeCommand('/docs meeting notes').isCommand, false);
 assert.equal(isModelSlash('open settings'), false);
 
 const subject = slashSubject('summary', '', [

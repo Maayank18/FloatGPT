@@ -198,7 +198,7 @@ export interface FocusModeState {
 }
 
 export interface Settings {
-  theme: 'dark' | 'light' | 'cream' | 'mocha' | 'pistachio' | 'harbor';
+  theme: 'dark' | 'light' | 'cream' | 'creative' | 'pistachio' | 'harbor';
   appearance: {
     accentColor: string;
     iconStyle: 'solid' | 'outline';
@@ -375,7 +375,7 @@ export const INITIAL_SETTINGS: Settings = {
       groq: 'llama-3.3-70b-versatile',
       openai: 'gpt-4o',
       anthropic: 'claude-3-7-sonnet-20250219',
-      ollama: 'qwen2.5-coder:7b',
+      ollama: 'qwen3.5:4b',
     },
     parameters: {
       temperature: 0.7,

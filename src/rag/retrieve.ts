@@ -129,8 +129,9 @@ export function documentContext(
 
   const earlier = earlierTurns(transcript && transcript.length > 0 ? transcript : state.messages, query);
   const broad = isBroadQuestion(query, queryTokens(query));
-  const chunks = broad ? coverPages(readable, 24) : rankChunks(query, readable, 6, earlier);
-  const excerptCap = broad ? 420 : EXCERPT_CHARS;
+  const deep = broad || FILE_QUESTION.test(query);
+  const chunks = broad ? coverPages(readable, 24) : rankChunks(query, readable, deep ? 6 : 2, earlier);
+  const excerptCap = broad ? 420 : deep ? EXCERPT_CHARS : 700;
   if (chunks.length === 0 && readable.every((source) => !source.content)) return '';
 
   const lines = [
@@ -143,7 +144,7 @@ export function documentContext(
   for (const source of readable) {
     const pages = new Set((source.chunks || []).map((chunk) => chunk.pageNumber).filter(Boolean));
     lines.push(`- ${source.filename}${pages.size ? ` (${pages.size} page section${pages.size === 1 ? '' : 's'} indexed)` : ''}`);
-    if (!broad) {
+    if (deep && !broad) {
       const intro = opening(source);
       if (intro) lines.push(`Opening of ${source.filename}: ${intro}`);
     }
@@ -157,7 +158,7 @@ export function documentContext(
     if (text.length > excerptCap) text = `${text.slice(0, excerptCap)}…`;
     return `\n[Excerpt ${index + 1} | ${name}${page}]\n${text}`;
   });
-  const budget = PACK_CHARS - lines.join('\n').length;
+  const budget = (deep ? PACK_CHARS : 1800) - lines.join('\n').length;
   lines.push(...blocksThatFit(blocks, budget, broad));
 
   return lines.join('\n');

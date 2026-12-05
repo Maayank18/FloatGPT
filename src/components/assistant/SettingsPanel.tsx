@@ -9,6 +9,7 @@ import { MessagingSettingsSection } from './MessagingSettingsSection';
 import { ScreenSharePrivacyControls } from './ScreenSharePrivacyControls';
 import { LocalAdapter } from '../../persistence/localAdapter';
 import { ApiQuotaPanel } from './ApiQuotaPanel';
+import { WorkspaceMcpCard } from './WorkspaceMcpCard';
 import { resolveTheme, type ThemeName } from '../../lib/themes';
 import { learnedInsights } from '../../lib/reflection';
 
@@ -16,7 +17,7 @@ const THEME_CARDS: { id: ThemeName; label: string; dark: boolean; swatch: string
   { id: 'dark', label: 'Dark Mode', dark: true, swatch: '#0A0A0A', ink: '#222222' },
   { id: 'light', label: 'Light Mode', dark: false, swatch: '#F4F4F5', ink: '#D4D4D8' },
   { id: 'cream', label: 'Cream', dark: false, swatch: '#F9EBC8', ink: '#E6CD9A' },
-  { id: 'mocha', label: 'Mocha', dark: true, swatch: '#2C2421', ink: '#4A3E38' },
+  { id: 'creative', label: 'Creative', dark: false, swatch: '#f3eee2', ink: '#141414' },
   { id: 'pistachio', label: 'Pistachio', dark: false, swatch: '#D1E5D1', ink: '#A6CCA6' },
   { id: 'harbor', label: 'Harbor', dark: true, swatch: '#071416', ink: '#1E454C' },
 ];
@@ -42,7 +43,7 @@ const SectionHeader = ({ title, description }: { title: string, description?: st
 
 export function SettingsPanel({ state, setState, resetStore, onOpenKeys }: { state: AppState, setState: React.Dispatch<React.SetStateAction<AppState>>, resetStore: () => void, onOpenKeys?: () => void }) {
   const { settings } = state;
-  const [activeSection, setActiveSection] = useState<'profile' | 'messaging' | 'appearance' | 'system' | 'features' | 'productivity' | 'privacy' | 'accessibility' | 'advanced' | 'agent'>('profile');
+  const [activeSection, setActiveSection] = useState<'profile' | 'messaging' | 'appearance' | 'system' | 'features' | 'mcp' | 'productivity' | 'privacy' | 'accessibility' | 'advanced' | 'agent'>('profile');
   const [isConfirmingReset, setIsConfirmingReset] = useState(false);
   const tabsRef = useRef<HTMLDivElement>(null);
   const [showLeft, setShowLeft] = useState(false);
@@ -143,6 +144,7 @@ export function SettingsPanel({ state, setState, resetStore, onOpenKeys }: { sta
     { id: 'system', label: 'System' },
     { id: 'productivity', label: 'Productivity' },
     { id: 'features', label: 'Features' },
+    { id: 'mcp', label: 'MCP' },
     { id: 'agent', label: 'Flow Agent' },
     { id: 'privacy', label: 'Privacy' },
     { id: 'accessibility', label: 'Accessibility' },
@@ -392,6 +394,9 @@ export function SettingsPanel({ state, setState, resetStore, onOpenKeys }: { sta
             {/* Accent Color Selection */}
             <div>
               <SectionHeader title="Accent Color" description="Personalize the primary highlight color across the interface." />
+              {resolveTheme(settings.theme) === 'creative' ? (
+                <p className="text-[11px] text-text-secondary leading-relaxed">Creative keeps the paper, ink, and marker from the website.</p>
+              ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                 {[
                   { name: 'indigo', hex: '#6366f1' },
@@ -410,6 +415,7 @@ export function SettingsPanel({ state, setState, resetStore, onOpenKeys }: { sta
                   </button>
                 ))}
               </div>
+              )}
             </div>
 
             {/* Icon Style Selection */}
@@ -653,6 +659,17 @@ export function SettingsPanel({ state, setState, resetStore, onOpenKeys }: { sta
                     </button>
                   ))}
                 </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeSection === 'mcp' && (
+          <div className="space-y-6">
+            <div>
+              <SectionHeader title="Model Context Protocol" description="Each connection has its own switch. Its commands work only while that switch is on." />
+              <div className="space-y-3">
+                <WorkspaceMcpCard />
               </div>
             </div>
           </div>

@@ -11,7 +11,7 @@ import { ReflectionService } from '../../lib/reflection';
 import { generateAIResponse } from '../../lib/ai';
 import { parseStructuredResponse } from '../../ai/validation/response';
 import { resolveCommandIntent, executeRoutedCommand } from '../../agent/flowRouter';
-import { tryFastRoute } from '../../ai/fastRouter';
+import { tryFastRoute, tryWorkspaceRoute } from '../../ai/fastRouter';
 import { COMMAND_SCHEMAS, COMMAND_GROUPS, SlashCommandType, isExactSlashCommand, slashMenuCommands } from '../../chat/commandSchemas';
 import { isModelSlash } from '../../chat/commandRouter';
 import { usesLocalChat } from '../../ai/providers/localModel';
@@ -26,7 +26,7 @@ import { detectMediaIntent } from '../../platform/osMedia';
 import { resolveVisionOverride } from '../../context/visionOverride';
 import { ContextGraph } from '../../fabric/contextGraph';
 import { detectSystemDiagIntent, runSystemDiagnostics } from '../../platform/osDiagnostics';
-import { classifyComposeChange, codeFromText, wantsSolutionInEditor } from '../../lib/hands';
+import { codeFromText, wantsSolutionInEditor } from '../../lib/hands';
 import { pasteCodeBlock, replyForHands } from '../../lib/runHands';
 
 import { ExplainabilityService } from '../../lib/explainability';
@@ -113,8 +113,8 @@ function DispatchConfirmCard({
   );
 }
 
-function SlashMenu({ typed, activeIndex, onPick }: { typed: string; activeIndex: number; onPick: (cmd: SlashCommandType) => void }) {
-  const commands = slashMenuCommands(typed);
+function SlashMenu({ typed, activeIndex, workspace, onPick }: { typed: string; activeIndex: number; workspace: boolean; onPick: (cmd: SlashCommandType) => void }) {
+  const commands = slashMenuCommands(typed, { workspace });
   const query = typed.replace(/^\//, '');
   const filtering = query.length > 0;
   const grouped = new Set(COMMAND_GROUPS.flatMap((group) => group.commands));
@@ -201,6 +201,27 @@ export function ChatPanel({
 }) {
   const [chatUpdateInfo, setChatUpdateInfo] = useState<UpdateInfo | null>(null);
   const [showUpdateBlink, setShowUpdateBlink] = useState(false);
+  const [workspaceOn, setWorkspaceOn] = useState(false);
+
+  useEffect(() => {
+    const pull = () => {
+      const mcp = window.electronAPI?.mcp;
+      if (!mcp) {
+        setWorkspaceOn(false);
+        return;
+      }
+      mcp.getWorkspaceStatus()
+        .then((status) => setWorkspaceOn(status?.enabled === true))
+        .catch(() => setWorkspaceOn(false));
+    };
+    pull();
+    window.addEventListener('floatgpt-workspace', pull);
+    window.addEventListener('focus', pull);
+    return () => {
+      window.removeEventListener('floatgpt-workspace', pull);
+      window.removeEventListener('focus', pull);
+    };
+  }, []);
 
   useEffect(() => {
     checkFloatGPTUpdate(true).then((info) => {
@@ -243,7 +264,6 @@ export function ChatPanel({
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const composerValueRef = useRef('');
   const composerStampRef = useRef(0);
-  const dictationTimer = useRef<number | null>(null);
   const acceptComposerRef = useRef<(next: string) => void>(() => {});
   const isTypingRef = useRef(false);
   const isListeningRef = useRef(false);
@@ -453,10 +473,6 @@ export function ChatPanel({
     setInput('');
     composerValueRef.current = '';
     composerStampRef.current = 0;
-    if (dictationTimer.current) {
-      window.clearTimeout(dictationTimer.current);
-      dictationTimer.current = null;
-    }
     setAttachments([]);
     const modelSlash = isModelSlash(currentInput);
     isTypingRef.current = true;
@@ -600,6 +616,19 @@ export function ChatPanel({
           setIsTyping(false);
           return;
         }
+      }
+
+      const workspaceFast = await tryWorkspaceRoute(currentInput);
+      if (!stillRunning()) return;
+      if (workspaceFast?.handled && workspaceFast.message) {
+        const asstId = generateId();
+        setState((prev: AppState) => ({
+          ...prev,
+          messages: [...prev.messages, { id: asstId, role: 'assistant', content: workspaceFast.message as string, timestamp: Date.now() }]
+        }));
+        say(workspaceFast.message as string, asstId);
+        setIsTyping(false);
+        return;
       }
 
       const immediate = wantsScreenPdf(currentInput) || !!detectMediaIntent(currentInput);
@@ -910,39 +939,13 @@ export function ChatPanel({
   });
 
   const acceptComposerText = (next: string) => {
-    const prev = composerValueRef.current;
-    if (next === prev) return;
-    const now = Date.now();
-    const elapsed = composerStampRef.current ? now - composerStampRef.current : Number.POSITIVE_INFINITY;
-    composerStampRef.current = now;
+    if (next === composerValueRef.current) return;
     composerValueRef.current = next;
     setInput(next);
-    const kind = classifyComposeChange(prev, next, dictationTimer.current !== null, elapsed);
-    if (kind === 'cancel' || isListeningRef.current || isTypingRef.current) {
-      if (dictationTimer.current) {
-        window.clearTimeout(dictationTimer.current);
-        dictationTimer.current = null;
-      }
-      return;
-    }
-    if (kind !== 'arm') return;
-    if (dictationTimer.current) window.clearTimeout(dictationTimer.current);
-    dictationTimer.current = window.setTimeout(() => {
-      dictationTimer.current = null;
-      const text = composerValueRef.current.trim();
-      if (!text || isTypingRef.current || isListeningRef.current) return;
-      composerValueRef.current = '';
-      setInput('');
-      submitVoiceRef.current(text);
-    }, 900);
   };
   acceptComposerRef.current = acceptComposerText;
 
   const acceptSlashCommand = (cmd: SlashCommandType) => {
-    if (dictationTimer.current) {
-      window.clearTimeout(dictationTimer.current);
-      dictationTimer.current = null;
-    }
     const next = `/${cmd} `;
     composerValueRef.current = next;
     composerStampRef.current = Date.now();
@@ -979,10 +982,6 @@ export function ChatPanel({
     el.addEventListener('input', onInput);
     return () => {
       el.removeEventListener('input', onInput);
-      if (dictationTimer.current) {
-        window.clearTimeout(dictationTimer.current);
-        dictationTimer.current = null;
-      }
     };
   }, []);
 
@@ -1277,6 +1276,7 @@ export function ChatPanel({
             <SlashMenu
               typed={input.toLowerCase()}
               activeIndex={slashIndex}
+              workspace={workspaceOn}
               onPick={acceptSlashCommand}
             />
           )}
@@ -1360,7 +1360,7 @@ export function ChatPanel({
               onChange={e => acceptComposerRef.current(e.target.value)}
               onKeyDown={(e) => {
                 const slashOpen = input.startsWith('/') && !/\s/.test(input);
-                const choices = slashOpen ? slashMenuCommands(input) : [];
+                const choices = slashOpen ? slashMenuCommands(input, { workspace: workspaceOn }) : [];
                 if (choices.length > 0 && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
                   e.preventDefault();
                   setSlashIndex((current) => {
@@ -1370,7 +1370,7 @@ export function ChatPanel({
                   });
                   return;
                 }
-                const completing = choices.length > 0 && !isExactSlashCommand(input);
+                const completing = choices.length > 0 && !isExactSlashCommand(input, { workspace: workspaceOn });
                 if ((e.key === 'Enter' || e.key === 'Tab') && completing && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault();
                   if (isTyping || viewingSessionId !== null) return;

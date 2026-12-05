@@ -8,12 +8,56 @@
 
 **2.3.1 (6 Nov 2026).** PreBrief executive pre-meeting briefing agent powered by Tavily 30-day temporal research, anti-crawler debris firewall, Flowtion multi-block PDF dossier engine with native dark-mode canvas rendering, Plan Panel 1-click execution, and FlowPing WhatsApp scheduling. Version 2.3.0 is the previous Windows build.
 
+## Current overlook (21 Nov 2026, still 2.3.1)
+
+The Windows version has not moved. The macOS installer remains 2.1.2 and stays off the public download page. Everything below is in the product now.
+
+### Home
+* **FlowPing.** Schedule a WhatsApp message and send a missed one when the app was closed.
+* **PriceLens.** Compare a product price across stores from Home.
+* **Flowtion.** A local shelf for files and notes. It lives in IndexedDB on this machine. It is not the chat, and it is not Firebase.
+* **PreBrief.** A meeting brief with research, saved on the Flowtion shelf.
+* **Beside.** A one-to-one video call on the same network. A 6-digit code, no account and no Zoom. The host joins and waits. The call stays on the orb, so closing the panel does not hang up. The room code stays in the Beside panel.
+
+### Float Drop
+* Drag a file or a selection onto the orb. The menu offers **Summarize**, **Extract to Flowtion**, **Explain Bug**, and **Convert to Plan**, depending on what was dropped.
+* Summarize and Explain Bug answer in a small card beside the orb. The chat does not open.
+* The card scrolls, and the scrollbar stays hidden.
+* A word, a phrase, or a short statement is explained in plain language. A longer passage is briefed from that passage only.
+* A drop skips chat history and document search, and it uses a direct model so the card returns quickly.
+
+### Canvas
+* Pen, highlighter, shapes, text, eraser, and snip. Pointer gives the screen back. Choosing a tool again turns it off.
+* The eraser follows a freehand line. A closed loop clears what is inside it. A stroke that is only crossed is split, not deleted.
+* Drawing stays smooth on a full monitor: one paint per frame, a light bitmap, and a save that waits until the stroke is finished.
+
+### Google Workspace
+* Its own **MCP** tab in Settings, separate from Features.
+* Gmail, Drive, and Docs respond to `/gmail`, `/drive`, `/docs`, `/workspace`, and plain language only while the toggle is on.
+* Reading runs on its own. Sending, deleting, sharing, and creating a document wait for approval. The built-in connection is read-only.
+* Tokens stay in the operating system's safe storage.
+
+### Chat
+* The default Groq model is `openai/gpt-oss-120b`. A harder thinking mode can still step up to a reasoning model.
+* The last eight turns are sent in full. Older turns in the same chat stay, shortened to the fact.
+* A question about an open file still gets the full excerpt set. Any other question gets a short excerpt.
+* Qwen 3.5 4B is the local model, including a dropped image, when Ollama is running and the model is pulled. DeepSeek and GPT-OSS stay optional. Kimi and the cloud models need the network.
+* Orb chats and website chats stay separate.
+
+### Website and appearance
+* The public site is the download and the Guide. Playground chat and the API-key page are not in the public navigation.
+* Two site looks: the studio, and Creative. Creative is also an orb theme and replaces Mocha. Its accent is the marker orange.
+* Enquiry mail on Get the orb and the Guide: `floatgpt.official@gmail.com`.
+* API keys are entered in the orb Settings and stored locally.
+* Notices can be muted. The bell stays.
+
 
 
 ---
 
 ## 📑 Master Table of Contents
 
+0. [Current overlook (21 Nov 2026)](#current-overlook-21-nov-2026-still-231)
 1. [🧭 Mission & Core Philosophy](#1--mission--core-philosophy)
 2. [👥 Who Is FloatGPT For? (Target Personas & Use Cases)](#2--who-is-floatgpt-for-target-personas--use-cases)
 3. [⚙️ Native Cross-Platform OS Automation (macOS & Windows)](#3-️-native-cross-platform-os-automation-macos--windows)
@@ -117,18 +161,19 @@ FloatGPT features a cross-platform OS orchestration layer that generates and exe
 ## 6. 🎨 Screen Canvas & Live Drawing Overlay
 
 * **Interactive Display Whiteboard**: Toggle via the 🖌️ header button or `/draw` slash command.
-* **Multi-Tool Palette**: Pen, Arrow (architecture callouts), Highlighter, Line, Eraser, and Clear Canvas.
-* **Click-Through Support**: Transparent overlay floats above IDEs, terminals, and presentations without intercepting underlying clicks when hidden.
+* **Multi-Tool Palette**: Pointer, Pen, Highlighter, Shapes, Text, Eraser, and Snip. A selected tool turns off when it is chosen again.
+* **Freehand Eraser**: The eraser follows the line you draw. A closed loop clears the area inside it.
+* **Click-Through Support**: The collapsed orb lets clicks pass through. A call, a drop, or an active drawing tool keeps the clicks.
 
 ---
 
 ## 7. 🔑 Universal In-Panel AI Hub & Multi-Model Architecture
 
-FloatGPT defaults to **Groq `GPT OSS 20B` (`openai/gpt-oss-20b`)** for sub-300ms inference, with instant selection across verified, high-throughput frontier models:
+FloatGPT defaults to **Groq `GPT OSS 120B` (`openai/gpt-oss-120b`)**, with instant selection across verified, high-throughput frontier models:
 
 | Provider | Active Production Models | Key Features |
 | :--- | :--- | :--- |
-| **Groq (Default)** | `openai/gpt-oss-20b` (Default)<br>`openai/gpt-oss-120b`<br>`llama-3.3-70b-versatile`<br>`llama-3.1-8b-instant`<br>`deepseek-r1-distill-llama-70b` | Ultra-fast inference (<300ms), Llama 3.3 Flagship & DeepSeek R1 reasoning. |
+| **Groq (Default)** | `openai/gpt-oss-120b` (Default)<br>`openai/gpt-oss-20b`<br>`llama-3.3-70b-versatile`<br>`llama-3.1-8b-instant`<br>`deepseek-r1-distill-llama-70b` | Default quality model. Drop briefs step down to Llama 3.3 so a short card does not wait on hidden reasoning. |
 | **Google Gemini** | `gemini-2.5-flash`<br>`gemini-2.5-pro`<br>`gemini-2.0-flash`<br>`gemini-1.5-pro`<br>`gemini-1.5-flash` | Multimodal vision analysis, Google Search Grounding & large context window. |
 | **OpenAI** | `gpt-4o`<br>`gpt-4o-mini`<br>`o3-mini`<br>`o1` | STEM reasoning, precision planning & conversational fluency. |
 | **Anthropic** | `claude-3-7-sonnet-20250219`<br>`claude-3-5-haiku-20241022` | Claude 3.7 Sonnet Hybrid Reasoning & Claude 3.5 Haiku Ultra-Fast. |
@@ -153,10 +198,10 @@ FloatGPT defaults to **Groq `GPT OSS 20B` (`openai/gpt-oss-20b`)** for sub-300ms
 
 ## 10. 🌐 The Playground Studio & Habit Analytics
 
-Accessible via browser (`http://localhost:5173`):
+The public site is the download and the Guide. Playground chat and the API-key page are not linked from public navigation. API keys are entered in the orb Settings.
 * **Execution Telemetry**: Calculates completion rates, plan accuracy percentages, and peak productivity windows.
-* **Isolated Transcripts**: Playground conversations remain isolated from the Desktop Orb while sharing the long-term memory layer.
-* **API Key & Build Center**: Configure provider keys and download `.exe` / `.dmg` installers.
+* **Isolated Transcripts**: Website conversations remain isolated from the Desktop Orb. The two transcripts never overwrite each other.
+* **Download**: The Windows installer is 2.3.1. The macOS build remains 2.1.2 and is not shown on the site.
 
 ---
 

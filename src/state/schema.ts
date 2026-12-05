@@ -17,10 +17,14 @@ export function normalizeSettings(settings: any) {
     return 'llama-3.3-70b-versatile';
   };
 
+  const savedOllama = (aiConfig.selectedModels || {}).ollama;
   const selectedModels = {
     ...defaults.aiConfig.selectedModels,
     ...(aiConfig.selectedModels || {}),
     groq: normalizedGroqModel((aiConfig.selectedModels || {}).groq),
+    ollama: savedOllama === 'qwen2.5-coder:7b' || !savedOllama
+      ? defaults.aiConfig.selectedModels.ollama
+      : savedOllama,
   };
 
   return {

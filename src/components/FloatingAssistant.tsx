@@ -12,20 +12,28 @@ import { HistoryPanel } from './assistant/HistoryPanel';
 import { QuickApiKeyModal } from './assistant/QuickApiKeyModal';
 import { useGuardian } from '../lib/guardian';
 import { StatusCloudBubble } from './assistant/StatusCloud';
-import { performRollover } from '../state/store';
+import { performRollover, useAppStore } from '../state/store';
 import { generateAIResponse } from '../lib/ai';
 import { signInWithEmail, signInWithGoogleAccount, signUpWithEmail, subscribeAccountSession } from '../lib/accountSession';
 import { authErrorMessage } from '../lib/authErrors';
 import { GoogleMark } from './GoogleMark';
 import { CanvasToolbar } from './canvas/CanvasToolbar';
 import { useCanvasStore } from './canvas/canvasStore';
+import { FEATURE_FLAGS } from '../config/featureFlags';
 import { UpdateNotifier } from './UpdateNotifier';
+import { BesideDock } from './assistant/BesideDock';
+import { FloatDropCard, FloatDropMenu } from './assistant/FloatDropMenu';
+import { MagicPencil, OrbActionMenu } from './assistant/MagicPencil';
 import { VoiceService } from '../lib/voiceService';
-// Hands-free VAD / wake word is parked. Voice is click-the-mic and right-click-hold only.
+// Hands-free VAD / wake word is parked. On the desktop, right-click opens Talk and Magic Pencil.
 // import { AmbientWakeEngine } from '../lib/wakeEngine';
 import { playSpeech, spokenAnswer, stopSpeech } from '../lib/speechPlayer';
 import { tryFastRoute } from '../ai/fastRouter';
 import { resolveCommandIntent, executeRoutedCommand } from '../agent/flowRouter';
+import { DROP_CARD_GAP, DROP_CARD_H, DROP_CARD_W, DropAction, DropItem, dropBriefPrompt, dropCardSide, itemFromTransfer, planFromDrop, presentBrief } from '../orb/floatDrop';
+import { addFile, addNote, kindForFile } from '../flowtion/shelf';
+import { mergePlanDraft } from '../lib/planFromRequest';
+import { readPdf } from '../rag/parsePdf';
 const ORB_SIZE = 56;
 const PANEL_WIDTH = 380;
 const PANEL_HEIGHT = 560;
@@ -34,6 +42,26 @@ const PANEL_HEIGHT = 560;
 const ORB_PAD = 8;
 const PANEL_GAP = 16;
 const COLLAPSED_SIZE = ORB_SIZE + ORB_PAD * 2;
+const CALL_CHIP = {
+  mini: { w: 228, h: 64 },
+  rest: { w: 240, h: 148 },
+  large: { w: 320, h: 196 },
+};
+const CALL_OVERLAP = 18;
+const PENCIL_CHIP_W = 176;
+const PENCIL_CHIP_H = ORB_PAD + ORB_SIZE + 8 + 88 + ORB_PAD;
+
+function callFrame(size: 'mini' | 'rest' | 'large') {
+  const video = CALL_CHIP[size] || CALL_CHIP.rest;
+  return {
+    videoW: video.w,
+    videoH: video.h,
+    width: video.w,
+    height: ORB_SIZE - CALL_OVERLAP + video.h,
+    orbX: Math.round((video.w - ORB_SIZE) / 2),
+    orbY: 0,
+  };
+}
 
 const SEEN_NOTICE_KEY = 'floatgpt_seen_notices';
 const DISMISSED_NOTICE_KEY = 'floatgpt_dismissed_notices';
@@ -196,9 +224,11 @@ export function FloatingAssistant({
   isCanvasOpen?: boolean;
   onToggleCanvas?: () => void;
 }) {
-  const canvasStore = useCanvasStore();
-  const canvasActive = isCanvasOpen ?? canvasStore.isOpen;
-  const toggleCanvas = onToggleCanvas ?? canvasStore.toggleOpen;
+  const canvasOpen = useCanvasStore((s) => s.isOpen);
+  const canvasTool = useCanvasStore((s) => s.tool);
+  const toggleOpen = useCanvasStore((s) => s.toggleOpen);
+  const canvasActive = FEATURE_FLAGS.screenCanvas ? (isCanvasOpen ?? canvasOpen) : false;
+  const toggleCanvas = FEATURE_FLAGS.screenCanvas ? (onToggleCanvas ?? toggleOpen) : () => {};
   const [isOpen, setIsOpen] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [activeTab, setActiveTab] = useState<'home' | 'plan' | 'chat' | 'labs' | 'history'>('chat');
@@ -435,6 +465,31 @@ export function FloatingAssistant({
     panelDir: 'right' as 'left' | 'right',
     panelOnTop: false,
   });
+  const [callOpen, setCallOpen] = useState(false);
+  const [callSize, setCallSize] = useState<'mini' | 'rest' | 'large'>('rest');
+  const [dropHot, setDropHot] = useState(false);
+  const [dropOpen, setDropOpen] = useState(false);
+  const [dropItem, setDropItem] = useState<DropItem | null>(null);
+  const [dropNote, setDropNote] = useState('');
+  const [dropBusy, setDropBusy] = useState<DropAction | ''>('');
+  const [dropCard, setDropCard] = useState(false);
+  const [dropBrief, setDropBrief] = useState('');
+  const [dropSide, setDropSide] = useState<'left' | 'right'>('right');
+  const [orbMenu, setOrbMenu] = useState(false);
+  const [pencilOpen, setPencilOpen] = useState(false);
+  const orbMenuRef = useRef(false);
+  const pencilOpenRef = useRef(false);
+  const closeDropRef = useRef<() => void>(() => {});
+  const suppressClick = useRef(false);
+  const talkCleanup = useRef<(() => void) | null>(null);
+  orbMenuRef.current = orbMenu;
+  pencilOpenRef.current = pencilOpen;
+  const dragDepth = useRef(0);
+  const callDragRef = useRef(false);
+  const layoutRef = useRef(electronLayout);
+  const callSizeRef = useRef(callSize);
+  layoutRef.current = electronLayout;
+  callSizeRef.current = callSize;
   const orbRef = useRef<HTMLDivElement>(null);
   
   const getInitial = () => {
@@ -464,6 +519,23 @@ export function FloatingAssistant({
   const [dismissedCloudKey, setDismissedCloudKey] = useState<string | null>(null);
   const cloudAnchor = useRef(false);
   const showCloud = !!statusCloud && !isOpen && dismissedCloudKey !== `${statusCloud.taskId}:${statusCloud.band}`;
+
+  useEffect(() => {
+    const api = window.electronAPI?.beside;
+    if (!FEATURE_FLAGS.beside || !isElectronEnv || !api?.onDock) {
+      setCallOpen(false);
+      return;
+    }
+    api.dockStatus?.().then((status) => {
+      if (!status) return;
+      setCallOpen(!!status.open);
+      if (status.size === 'mini' || status.size === 'large' || status.size === 'rest') setCallSize(status.size);
+    }).catch(() => {});
+    return api.onDock((status) => {
+      setCallOpen(!!status.open);
+      if (status.size === 'mini' || status.size === 'large' || status.size === 'rest') setCallSize(status.size);
+    });
+  }, [isElectronEnv]);
 
   const openCloud = () => {
     void openPanelRef.current('home');
@@ -535,7 +607,7 @@ export function FloatingAssistant({
   const [orbVoiceState, setOrbVoiceState] = useState<'idle' | 'listening' | 'processing' | 'speaking'>('idle');
   const [voiceInterimText, setVoiceInterimText] = useState('');
   const isHoldingRightClick = useRef(false);
-  const rightClickStartTime = useRef(0);
+  const voiceArmed = useRef(false);
   const voiceServiceRef = useRef<VoiceService | null>(null);
   const interimTextRef = useRef('');
 
@@ -692,28 +764,21 @@ export function FloatingAssistant({
   };
 
   // Hands-free VAD and "Hey Float" wake word are off.
-  // Voice stays on the chat mic button and right-click-hold on the orb (VoiceService below).
   const wakeEngineRef = useRef<{ pause: () => void; notifyAssistantIdle: () => void } | null>(null);
 
-  const handleOrbMouseDown = (e: React.MouseEvent) => {
-    if (e.button === 2) {
-      // Right-click down: Initiate Push-to-Talk
-      e.preventDefault();
-      e.stopPropagation();
-      wakeEngineRef.current?.pause();
+  const beginTalk = () => {
+      talkCleanup.current?.();
       isHoldingRightClick.current = true;
-      rightClickStartTime.current = Date.now();
+      voiceArmed.current = true;
+      wakeEngineRef.current?.pause();
       interimTextRef.current = '';
       setVoiceInterimText('');
       setOrbVoiceState('listening');
-
-      if (voiceServiceRef.current) {
-        voiceServiceRef.current.start().catch((err) => {
-          console.warn('[FloatingAssistant] Failed to start voice:', err);
-          setOrbVoiceState('idle');
-          isHoldingRightClick.current = false;
-        });
-      }
+      voiceServiceRef.current?.start().catch((err) => {
+        console.warn('[FloatingAssistant] Failed to start voice:', err);
+        setOrbVoiceState('idle');
+        voiceArmed.current = false;
+      });
 
       const handleGlobalRelease = (upEvent: MouseEvent | PointerEvent) => {
         if (upEvent.button === 2) {
@@ -726,8 +791,10 @@ export function FloatingAssistant({
         if (isHoldingRightClick.current) {
           cleanup();
           isHoldingRightClick.current = false;
+          const wasListening = voiceArmed.current;
+          voiceArmed.current = false;
           setOrbVoiceState('idle');
-          if (voiceServiceRef.current) {
+          if (wasListening && voiceServiceRef.current) {
             voiceServiceRef.current.stop().catch(() => {});
           }
         }
@@ -737,18 +804,31 @@ export function FloatingAssistant({
         window.removeEventListener('mouseup', handleGlobalRelease);
         window.removeEventListener('pointerup', handleGlobalRelease);
         window.removeEventListener('blur', handleCancel);
+        if (talkCleanup.current === cleanup) talkCleanup.current = null;
       };
+      talkCleanup.current = cleanup;
 
       window.addEventListener('mouseup', handleGlobalRelease);
       window.addEventListener('pointerup', handleGlobalRelease);
       window.addEventListener('blur', handleCancel);
+  };
+
+  const handleOrbMouseDown = (e: React.MouseEvent) => {
+    if (e.button !== 2) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (isElectronEnv && !callOpen && !pencilOpenRef.current && !canvasActive) {
+      closeDropRef.current();
+      setOrbMenu((open) => !open);
+      return;
     }
+    if (pencilOpenRef.current) return;
+    beginTalk();
   };
 
   const handleOrbRightClickRelease = async () => {
     if (!isHoldingRightClick.current) return;
     isHoldingRightClick.current = false;
-    const holdDuration = Date.now() - rightClickStartTime.current;
 
     if (!voiceServiceRef.current) {
       setOrbVoiceState('idle');
@@ -764,17 +844,17 @@ export function FloatingAssistant({
       interimTextRef.current = '';
       setVoiceInterimText('');
 
-      if (!finalPrompt || holdDuration < 250) {
+      if (!finalPrompt) {
         setOrbVoiceState('idle');
-        if (holdDuration >= 250) {
-          const missed: Message = {
-            id: store.generateId(),
-            role: 'assistant',
-            content: 'I didn’t catch that. Hold the button and say the whole question in one go.',
-            timestamp: Date.now()
-          };
-          store.setState(prev => ({ ...prev, messages: [...(prev.messages || []), missed] }));
-        }
+        const missed: Message = {
+          id: store.generateId(),
+          role: 'assistant',
+          content: isElectronEnv
+            ? 'I didn’t catch that. Choose Talk and say the whole question in one go.'
+            : 'I didn’t catch that. Right-click the orb and say the whole question in one go.',
+          timestamp: Date.now()
+        };
+        store.setState(prev => ({ ...prev, messages: [...(prev.messages || []), missed] }));
         return;
       }
 
@@ -900,21 +980,142 @@ export function FloatingAssistant({
     if (isElectronEnv && window.electronAPI && !isOpen && !isDragging) {
       let cancelled = false;
       const updateBounds = async () => {
+        if (isDraggingWin.current) return;
         let targetW = COLLAPSED_SIZE;
         let targetH = COLLAPSED_SIZE;
         let newOrbX = ORB_PAD;
         let newOrbY = ORB_PAD;
 
-        if (canvasActive) {
+        if (pencilOpen) {
+          const display = window.electronAPI?.getNearestDisplay
+            ? await window.electronAPI.getNearestDisplay()
+            : { workArea: { x: 0, y: 0, width: window.screen.width, height: window.screen.height } };
+          if (cancelled || isOpenRef.current) return;
+          const area = display.workArea;
+          targetW = area.width;
+          targetH = area.height;
+          newOrbX = (targetW - ORB_SIZE) / 2;
+          newOrbY = 20;
+          const api = window.electronAPI;
+          if (api?.setCallBounds) {
+            await api.setCallBounds({
+              x: area.x ?? 0,
+              y: area.y ?? 0,
+              width: targetW,
+              height: targetH,
+            });
+            if (cancelled || isOpenRef.current) return;
+            setElectronLayout(prev => ({ ...prev, orbX: newOrbX, orbY: newOrbY }));
+            return;
+          }
+        } else if (canvasActive) {
           const display = window.electronAPI?.getNearestDisplay 
             ? await window.electronAPI.getNearestDisplay()
-            : { workArea: { width: window.screen.width, height: window.screen.height } };
+            : { workArea: { x: 0, y: 0, width: window.screen.width, height: window.screen.height } };
           if (cancelled || isOpenRef.current) return;
-            
-          targetW = display.workArea.width;
-          targetH = display.workArea.height;
-          newOrbX = (targetW - ORB_SIZE) / 2; // Center the Orb horizontally
-          newOrbY = 20; // Position orb near top of screen
+          const area = display.workArea;
+          targetW = area.width;
+          targetH = area.height;
+          newOrbX = (targetW - ORB_SIZE) / 2;
+          newOrbY = 20;
+          const api = window.electronAPI;
+          if (api?.setCallBounds) {
+            await api.setCallBounds({
+              x: area.x ?? 0,
+              y: area.y ?? 0,
+              width: targetW,
+              height: targetH,
+            });
+            if (cancelled || isOpenRef.current) return;
+            setElectronLayout(prev => ({ ...prev, orbX: newOrbX, orbY: newOrbY }));
+            return;
+          }
+        } else if (callOpen) {
+          if (cancelled || callDragRef.current || !window.electronAPI?.getWindowPosition || !window.electronAPI.setCallBounds) return;
+          const frame = callFrame(callSize);
+          const pos = await window.electronAPI.getWindowPosition();
+          if (cancelled || isOpenRef.current || callDragRef.current) return;
+          const layout = layoutRef.current;
+          await window.electronAPI.setCallBounds({
+            x: Math.round(pos.x + layout.orbX - (frame.width - ORB_SIZE) / 2),
+            y: Math.round(pos.y + layout.orbY),
+            width: frame.width,
+            height: frame.height,
+          });
+          if (cancelled || isOpenRef.current) return;
+          setElectronLayout(prev => (
+            prev.orbX === frame.orbX && prev.orbY === frame.orbY
+              ? prev
+              : { ...prev, orbX: frame.orbX, orbY: frame.orbY }
+          ));
+          return;
+        } else if (orbMenu) {
+          if (cancelled || !window.electronAPI?.getWindowPosition || !window.electronAPI.setCallBounds) return;
+          const pos = await window.electronAPI.getWindowPosition();
+          if (cancelled || isOpenRef.current) return;
+          const layout = layoutRef.current;
+          const menuOrbX = Math.round((PENCIL_CHIP_W - ORB_SIZE) / 2);
+          const menuOrbY = ORB_PAD;
+          await window.electronAPI.setCallBounds({
+            x: Math.round(pos.x + layout.orbX - menuOrbX),
+            y: Math.round(pos.y + layout.orbY - menuOrbY),
+            width: PENCIL_CHIP_W,
+            height: PENCIL_CHIP_H,
+          });
+          if (cancelled || isOpenRef.current) return;
+          setElectronLayout(prev => (
+            prev.orbX === menuOrbX && prev.orbY === menuOrbY ? prev : { ...prev, orbX: menuOrbX, orbY: menuOrbY }
+          ));
+          return;
+        } else if (dropOpen && !callOpen) {
+          if (cancelled || !window.electronAPI?.getWindowPosition || !window.electronAPI.setCallBounds) return;
+          const pos = await window.electronAPI.getWindowPosition();
+          if (cancelled || isOpenRef.current) return;
+          const layout = layoutRef.current;
+          if (dropCard) {
+            const display = window.electronAPI.getNearestDisplay
+              ? await window.electronAPI.getNearestDisplay()
+              : { workArea: { x: 0, y: 0, width: window.screen.width, height: window.screen.height } };
+            if (cancelled || isOpenRef.current) return;
+            const area = display.workArea;
+            const orbScreenX = pos.x + layout.orbX;
+            const side = dropCardSide(
+              orbScreenX - (area.x ?? 0),
+              (area.x ?? 0) + area.width - (orbScreenX + ORB_SIZE),
+            );
+            const block = Math.max(ORB_SIZE, DROP_CARD_H);
+            const width = ORB_PAD + ORB_SIZE + DROP_CARD_GAP + DROP_CARD_W + ORB_PAD;
+            const height = ORB_PAD + block + ORB_PAD;
+            const orbX = ORB_PAD + (side === 'left' ? DROP_CARD_W + DROP_CARD_GAP : 0);
+            const orbY = ORB_PAD + Math.round((block - ORB_SIZE) / 2);
+            await window.electronAPI.setCallBounds({
+              x: Math.round(pos.x + layout.orbX - orbX),
+              y: Math.round(pos.y + layout.orbY - orbY),
+              width,
+              height,
+            });
+            if (cancelled || isOpenRef.current) return;
+            setDropSide(side);
+            setElectronLayout(prev => (
+              prev.orbX === orbX && prev.orbY === orbY ? prev : { ...prev, orbX, orbY }
+            ));
+            return;
+          }
+          const width = 236;
+          const height = ORB_PAD + ORB_SIZE + 196;
+          await window.electronAPI.setCallBounds({
+            x: Math.round(pos.x + layout.orbX - ORB_PAD),
+            y: Math.round(pos.y + layout.orbY - ORB_PAD),
+            width,
+            height,
+          });
+          if (cancelled || isOpenRef.current) return;
+          setElectronLayout(prev => (
+            prev.orbX === ORB_PAD && prev.orbY === ORB_PAD
+              ? prev
+              : { ...prev, orbX: ORB_PAD, orbY: ORB_PAD }
+          ));
+          return;
         } else if (showCloud) {
            targetW = 240;
            targetH = 208;
@@ -943,27 +1144,43 @@ export function FloatingAssistant({
       updateBounds();
       return () => { cancelled = true; };
     }
-  }, [showCloud, canvasActive, isOpen, isElectronEnv]);
+  }, [showCloud, canvasActive, isOpen, isElectronEnv, callOpen, callSize, dropOpen, dropCard, pencilOpen, orbMenu, CALL_CHIP[callSize].w, CALL_CHIP[callSize].h]);
 
   // Dynamically manage click-through padding (Ghost Blocking Fix)
   useEffect(() => {
     if (isElectronEnv && window.electronAPI?.setIgnoreMouseEvents) {
-      if (isOpen) {
+      if (isOpen || callOpen || dropOpen || dropHot || orbMenu || pencilOpen) {
         window.electronAPI.setIgnoreMouseEvents(false);
       } else if (canvasActive) {
-        if (canvasStore.tool === 'pointer') {
+        if (canvasTool === 'pointer') {
           // When in pointer mode, allow clicks to pass through to OS
           window.electronAPI.setIgnoreMouseEvents(true, { forward: true });
         } else {
           // Drawing mode, capture clicks for canvas
           window.electronAPI.setIgnoreMouseEvents(false);
         }
-      } else {
-        // When collapsed to orb, make transparent padding click-through
+      } else if (showCloud) {
         window.electronAPI.setIgnoreMouseEvents(true, { forward: true });
+      } else {
+        // The collapsed window is the orb, so a file dragged onto it can land.
+        window.electronAPI.setIgnoreMouseEvents(false);
       }
     }
-  }, [isOpen, canvasActive, canvasStore.tool, isElectronEnv]);
+  }, [isOpen, canvasActive, canvasTool, isElectronEnv, callOpen, dropOpen, dropHot, showCloud, orbMenu, pencilOpen]);
+
+  useEffect(() => {
+    if (!orbMenu) return;
+    const close = () => setOrbMenu(false);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOrbMenu(false);
+    };
+    window.addEventListener('blur', close);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('blur', close);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [orbMenu]);
 
   const handleOrbMouseEnter = () => {
     if (isElectronEnv && !isOpen && window.electronAPI?.setIgnoreMouseEvents) {
@@ -972,8 +1189,8 @@ export function FloatingAssistant({
   };
 
   const handleOrbMouseLeave = () => {
-    if (isDraggingWin.current) return;
-    if (isElectronEnv && !isOpen && window.electronAPI?.setIgnoreMouseEvents) {
+    if (isDraggingWin.current || dropHot || dropOpen || orbMenu || pencilOpen) return;
+    if (isElectronEnv && !isOpen && !callOpen && showCloud && window.electronAPI?.setIgnoreMouseEvents) {
       if (!canvasActive) {
         // Re-enable click-through when mouse leaves the orb (only if canvas is inactive)
         window.electronAPI.setIgnoreMouseEvents(true, { forward: true });
@@ -984,9 +1201,16 @@ export function FloatingAssistant({
   // ─── Shared Render Logic ───────────────────────────────────
   const handlePointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0 || !isElectronEnv) return;
+    if (pencilOpenRef.current) return;
+    if (orbMenuRef.current) {
+      orbMenuRef.current = false;
+      setOrbMenu(false);
+      suppressClick.current = true;
+    }
     
     isDraggingWin.current = true;
     hasMoved.current = false;
+    if (callOpen && !isOpenRef.current) callDragRef.current = true;
     
     // Synchronously grab the exact offset of the mouse relative to the window's top-left corner
     dragOffset.current = {
@@ -1002,7 +1226,17 @@ export function FloatingAssistant({
     const api = window.electronAPI;
     if (!api) return;
     
-    api.setWindowPosition(e.screenX - dragOffset.current.x, e.screenY - dragOffset.current.y);
+    const bareOrb = !isOpenRef.current && !callOpen && !dropOpen && !showCloud && !canvasActive && !orbMenuRef.current && !pencilOpenRef.current;
+    const held = callOpen && !isOpenRef.current
+      ? callFrame(callSizeRef.current)
+      : bareOrb
+        ? { width: COLLAPSED_SIZE, height: COLLAPSED_SIZE }
+        : undefined;
+    api.setWindowPosition(
+      e.screenX - dragOffset.current.x,
+      e.screenY - dragOffset.current.y,
+      held ? { width: held.width, height: held.height } : undefined,
+    );
   };
 
   const handlePointerUp = (e: React.PointerEvent) => {
@@ -1010,10 +1244,24 @@ export function FloatingAssistant({
     isDraggingWin.current = false;
     (e.target as HTMLElement).releasePointerCapture(e.pointerId);
     
+    if (callDragRef.current) {
+      callDragRef.current = false;
+      if (!hasMoved.current) handleElectronClick();
+      else void lockCallFrame();
+      return;
+    }
     if (!hasMoved.current) {
+      if (suppressClick.current) {
+        suppressClick.current = false;
+        return;
+      }
+      if (dropOpen) {
+        closeDrop();
+        return;
+      }
       handleElectronClick();
     } else {
-      // Safely snap to bounds after dragging finishes
+      suppressClick.current = false;
       window.electronAPI?.snapToBounds({ orbX: electronLayout.orbX, orbY: electronLayout.orbY, orbSize: ORB_SIZE });
     }
   };
@@ -1315,6 +1563,236 @@ export function FloatingAssistant({
 
   const showFlowDot = !!store.state.settings.desktopAgent?.enabled && store.state.settings.desktopAgent?.showStatusIndicator !== false;
 
+  const callVideo = CALL_CHIP[callSize] || CALL_CHIP.rest;
+  const callUnit = callFrame(callSize);
+  const callSpot = callOpen ? (() => {
+    let orbX = electronLayout.orbX;
+    let orbY = electronLayout.orbY;
+    let videoX = orbX + ORB_SIZE / 2 - callVideo.w / 2;
+    let videoY = orbY + ORB_SIZE - CALL_OVERLAP;
+    const roomy = window.innerWidth > callVideo.w + 8;
+    if (roomy && videoX < 4) {
+      const shift = 4 - videoX;
+      videoX += shift;
+      orbX += shift;
+    }
+    const maxX = window.innerWidth - callVideo.w - 4;
+    if (roomy && videoX > maxX) {
+      const shift = videoX - maxX;
+      videoX -= shift;
+      orbX -= shift;
+    }
+    if (videoY < 4) {
+      const shift = 4 - videoY;
+      videoY += shift;
+      orbY += shift;
+    }
+    return { orbX, orbY, videoX, videoY, videoW: callVideo.w, videoH: callVideo.h };
+  })() : null;
+  const closedCallSize = callOpen && !isOpen
+    ? { width: callUnit.width, height: callUnit.height }
+    : undefined;
+
+  const lockCallFrame = async () => {
+    const api = window.electronAPI;
+    if (!api?.getWindowPosition || !api.setCallBounds || isOpenRef.current || callDragRef.current) return;
+    const frame = callFrame(callSizeRef.current);
+    const pos = await api.getWindowPosition();
+    if (isOpenRef.current || callDragRef.current) return;
+    const layout = layoutRef.current;
+    await api.setCallBounds({
+      x: Math.round(pos.x + layout.orbX - (frame.width - ORB_SIZE) / 2),
+      y: Math.round(pos.y + layout.orbY),
+      width: frame.width,
+      height: frame.height,
+    });
+    setElectronLayout(prev => (
+      prev.orbX === frame.orbX && prev.orbY === frame.orbY
+        ? prev
+        : { ...prev, orbX: frame.orbX, orbY: frame.orbY }
+    ));
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setOrbMenu(false);
+    setDropOpen(false);
+    setDropItem(null);
+    setDropNote('');
+    setDropCard(false);
+    setDropBrief('');
+  }, [isOpen]);
+
+  const onOrbDragEnter = (event: React.DragEvent) => {
+    event.preventDefault();
+    dragDepth.current += 1;
+    setDropHot(true);
+    window.electronAPI?.setIgnoreMouseEvents(false);
+  };
+
+  const onOrbDragOver = (event: React.DragEvent) => {
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+  };
+
+  const onOrbDragLeave = () => {
+    dragDepth.current = Math.max(0, dragDepth.current - 1);
+    if (dragDepth.current === 0) setDropHot(false);
+  };
+
+  const onOrbDrop = async (event: React.DragEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    dragDepth.current = 0;
+    setDropHot(false);
+    const item = await itemFromTransfer(event.dataTransfer);
+    if (!item) return;
+    setDropItem(item);
+    setDropNote('');
+    setDropBusy('');
+    setDropCard(false);
+    setDropBrief('');
+    setDropOpen(true);
+  };
+
+  const closeDrop = () => {
+    setDropOpen(false);
+    setDropItem(null);
+    setDropNote('');
+    setDropCard(false);
+    setDropBrief('');
+  };
+  closeDropRef.current = closeDrop;
+
+  const wordsForDrop = async (item: DropItem): Promise<string> => {
+    if (item.text?.trim()) return item.text;
+    if (item.kind === 'pdf' && item.file) {
+      const read = await readPdf(item.file);
+      return read.text || '';
+    }
+    return '';
+  };
+
+  const runDropAction = async (action: DropAction) => {
+    const item = dropItem;
+    if (!item || dropBusy) return;
+    setDropBusy(action);
+    setDropNote('');
+    try {
+      if (action === 'flowtion') {
+        const files = item.files?.length ? item.files : item.file ? [item.file] : [];
+        let saved = 0;
+        let problem = '';
+        for (const file of files) {
+          const kind = kindForFile(file);
+          if (kind === 'image' || kind === 'pdf' || kind === 'docx') {
+            const result = await addFile(file);
+            if (result.ok) saved += 1;
+            else problem = result.error;
+          }
+        }
+        if (saved === 0) {
+          const text = await wordsForDrop(item);
+          const note = await addNote(item.name.replace(/\.[a-z0-9]{1,5}$/i, '') || 'Drop', text || item.name);
+          if (!note.ok) {
+            setDropNote(problem || note.error);
+            return;
+          }
+          saved = 1;
+        }
+        setDropNote(saved > 1 ? `Saved ${saved} files to Flowtion.` : 'Saved to Flowtion.');
+        return;
+      }
+
+      if (action === 'plan') {
+        const text = await wordsForDrop(item);
+        if (!text.trim()) {
+          setDropNote('This drop has no lines to turn into a plan.');
+          return;
+        }
+        const draft = planFromDrop(item.name, text);
+        store.setState(prev => {
+          const placed = mergePlanDraft(prev, {
+            title: draft.title,
+            steps: draft.steps.map((title) => ({ title })),
+            message: draft.title,
+          }, {
+            goalId: store.generateId(),
+            projectId: store.generateId(),
+            taskIds: draft.steps.map(() => store.generateId()),
+          });
+          return { ...prev, ...placed };
+        });
+        await openPanel('plan');
+        return;
+      }
+
+      if (action === 'summarize' || action === 'bug') {
+        setDropCard(true);
+        setDropBrief('');
+        let attachments: { name: string; mimeType: string; data: string }[] | undefined;
+        if (action === 'bug' && item.kind === 'image' && item.file) {
+          const data = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result || ''));
+            reader.onerror = () => reject(reader.error);
+            reader.readAsDataURL(item.file as File);
+          });
+          attachments = [{ name: item.name, mimeType: item.file.type || 'image/png', data }];
+        }
+        let words = '';
+        if (!attachments && item.kind === 'pdf' && item.file) {
+          const read = await readPdf(item.file, { maxPages: 6, maxChars: 8000 });
+          words = read.text;
+          if (!words) {
+            setDropBrief(read.note || 'This PDF has no text to brief.');
+            return;
+          }
+        } else if (!attachments) {
+          words = await wordsForDrop(item);
+        }
+        const data = await generateAIResponse(
+          useAppStore.getState().state,
+          dropBriefPrompt(action, item.name, words),
+          attachments,
+          false,
+          { skipHistory: true },
+        );
+        setDropBrief(presentBrief(data?.message || ''));
+        return;
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'The drop could not be read.';
+      if (action === 'summarize' || action === 'bug') setDropBrief(message);
+      else setDropNote(message);
+    } finally {
+      setDropBusy('');
+    }
+  };
+
+  const cancelTalk = () => {
+    talkCleanup.current?.();
+    if (!isHoldingRightClick.current) return;
+    isHoldingRightClick.current = false;
+    voiceArmed.current = false;
+    setOrbVoiceState('idle');
+    voiceServiceRef.current?.stop().catch(() => {});
+  };
+
+  const finishTalk = () => {
+    talkCleanup.current?.();
+    void handleOrbRightClickRelease();
+  };
+
+  const openMagicPencil = () => {
+    if (callOpen || canvasActive) return;
+    closeDrop();
+    useCanvasStore.getState().setOpen(false);
+    setIsOpen(false);
+    setOrbMenu(false);
+    setPencilOpen(true);
+  };
+
   if (isElectronEnv) {
     return (
       <div style={{ position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 1000 }}>
@@ -1353,8 +1831,9 @@ export function FloatingAssistant({
           className={`w-14 h-14 flex items-center justify-center border cursor-pointer hover:bg-text-muted/10 transition-colors ${getGuardianStyles()} ${orbShape === 'squircle' ? 'rounded-2xl' : 'rounded-full'}`}
           style={{
             position: 'absolute',
-            left: electronLayout.orbX,
-            top: electronLayout.orbY,
+            left: callSpot ? callSpot.orbX : electronLayout.orbX,
+            top: callSpot ? callSpot.orbY : electronLayout.orbY,
+            zIndex: callSpot ? 96 : undefined,
             boxShadow: 'none', // Force no shadows in Electron mode to prevent square clipping against the native window bounds
             pointerEvents: 'auto',
             clipPath: orbShape === 'squircle' ? 'inset(0% round 16px)' : 'circle(50% at 50% 50%)',
@@ -1368,6 +1847,10 @@ export function FloatingAssistant({
           onPointerUp={handlePointerUp}
           onMouseEnter={handleOrbMouseEnter}
           onMouseLeave={handleOrbMouseLeave}
+          onDragEnter={onOrbDragEnter}
+          onDragOver={onOrbDragOver}
+          onDragLeave={onOrbDragLeave}
+          onDrop={onOrbDrop}
           title={
             orbVoiceState === 'listening'
               ? "🎤 Listening... (Say command or release)"
@@ -1375,7 +1858,7 @@ export function FloatingAssistant({
                 ? "⚡ Processing command..."
                 : orbVoiceState === 'speaking'
                   ? "🔊 Speaking response..."
-                  : (isOpen ? "Close Panel" : "FloatGPT (right-click and hold to talk)")
+                  : (isOpen ? "Close Panel" : "FloatGPT (right-click for Talk or Magic Pencil)")
           }
           animate={
             orbVoiceState === 'processing'
@@ -1436,6 +1919,97 @@ export function FloatingAssistant({
           )}
         </motion.div>
 
+        {dropHot && (
+          <motion.span
+            aria-hidden
+            style={{
+              position: 'absolute',
+              left: (callSpot ? callSpot.orbX : electronLayout.orbX) - 8,
+              top: (callSpot ? callSpot.orbY : electronLayout.orbY) - 8,
+              width: ORB_SIZE + 16,
+              height: ORB_SIZE + 16,
+              borderRadius: 999,
+              border: '2px solid var(--color-accent)',
+              pointerEvents: 'none',
+              zIndex: 80,
+            }}
+            initial={{ scale: 0.84, opacity: 0.85 }}
+            animate={{ scale: 1.35, opacity: 0 }}
+            transition={{ duration: 0.9, repeat: Infinity, ease: 'easeOut' }}
+          />
+        )}
+
+        {dropItem && dropCard && (
+          <div
+            style={{
+              position: 'absolute',
+              left: dropSide === 'right'
+                ? (callSpot ? callSpot.orbX : electronLayout.orbX) + ORB_SIZE + DROP_CARD_GAP
+                : (callSpot ? callSpot.orbX : electronLayout.orbX) - DROP_CARD_GAP - DROP_CARD_W,
+              top: (callSpot ? callSpot.orbY : electronLayout.orbY) + (ORB_SIZE - DROP_CARD_H) / 2,
+              zIndex: 140,
+              pointerEvents: 'auto',
+            }}
+            onMouseEnter={handleOrbMouseEnter}
+          >
+            <FloatDropCard
+              title={dropItem.name}
+              text={dropBrief}
+              pending={dropBrief === '' && dropBusy !== ''}
+              onClose={closeDrop}
+            />
+          </div>
+        )}
+        {dropItem && !dropCard && (
+          <div
+            style={{
+              position: 'absolute',
+              left: callSpot ? callSpot.orbX : electronLayout.orbX,
+              top: (callSpot ? callSpot.orbY : electronLayout.orbY) + ORB_SIZE + 10,
+              zIndex: 140,
+              pointerEvents: 'auto',
+            }}
+            onMouseEnter={handleOrbMouseEnter}
+          >
+            <FloatDropMenu
+              item={dropItem}
+              busy={dropBusy}
+              note={dropNote}
+              onAction={(action) => { void runDropAction(action); }}
+              onClose={closeDrop}
+            />
+          </div>
+        )}
+
+        {FEATURE_FLAGS.beside && callSpot && (
+          <div
+            style={{
+              position: 'absolute',
+              left: callSpot.videoX,
+              top: callSpot.videoY,
+              width: callSpot.videoW,
+              height: callSpot.videoH,
+              pointerEvents: 'auto',
+              zIndex: 90,
+              overflow: 'hidden',
+              borderRadius: 16,
+            }}
+            onMouseEnter={handleOrbMouseEnter}
+            onMouseLeave={handleOrbMouseLeave}
+          >
+            <BesideDock
+              embedded
+              size={callSize}
+              holdSize={closedCallSize}
+              onDragStart={() => { callDragRef.current = true; }}
+              onDragEnd={() => {
+                callDragRef.current = false;
+                if (!isOpenRef.current) void lockCallFrame();
+              }}
+            />
+          </div>
+        )}
+
         {showCloud && statusCloud && (
           <StatusCloudBubble
             cloud={statusCloud}
@@ -1479,7 +2053,7 @@ export function FloatingAssistant({
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={{ duration: 0.2 }}
-            className="absolute bg-panel border border-card-border rounded-2xl shadow-2xl flex flex-col overflow-hidden electron-no-drag"
+            className="float-panel absolute bg-panel border border-card-border rounded-2xl shadow-2xl flex flex-col overflow-hidden electron-no-drag"
             style={{
               width: isElectronEnv ? PANEL_WIDTH : '100%',
               height: isElectronEnv ? electronLayout.panelH : '100%',
@@ -1524,15 +2098,17 @@ export function FloatingAssistant({
                     >
                       <History className="w-4 h-4" />
                     </button>
-                    <button
-                      type="button"
-                      onClick={toggleCanvas}
-                      className={`electron-no-drag p-1 rounded transition-all cursor-pointer ${canvasActive ? 'bg-accent text-white shadow-sm ring-1 ring-accent/40' : 'hover:bg-panel-hover text-text-muted hover:text-text-primary'}`}
-                      style={{ WebkitAppRegion: 'no-drag', pointerEvents: 'auto' } as any}
-                      title="Screen Canvas & Drawing Overlay (Draw on screen)"
-                    >
-                      <Paintbrush className="w-4 h-4" />
-                    </button>
+                    {FEATURE_FLAGS.screenCanvas && (
+                      <button
+                        type="button"
+                        onClick={toggleCanvas}
+                        className={`electron-no-drag p-1 rounded transition-all cursor-pointer ${canvasActive ? 'bg-accent text-white shadow-sm ring-1 ring-accent/40' : 'hover:bg-panel-hover text-text-muted hover:text-text-primary'}`}
+                        style={{ WebkitAppRegion: 'no-drag', pointerEvents: 'auto' } as any}
+                        title="Screen Canvas & Drawing Overlay (Draw on screen)"
+                      >
+                        <Paintbrush className="w-4 h-4" />
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={openNotices}
@@ -1635,6 +2211,28 @@ export function FloatingAssistant({
             )}
           </motion.div>
         )}
+        {orbMenu && !pencilOpen && (
+          <div
+            style={{
+              position: 'absolute',
+              left: Math.max(ORB_PAD, electronLayout.orbX + ORB_SIZE / 2 - 84),
+              top: electronLayout.orbY + ORB_SIZE + 8,
+              width: 168,
+              zIndex: 60,
+              pointerEvents: 'auto',
+            }}
+          >
+            <OrbActionMenu
+              pencilDisabled={callOpen || canvasActive}
+              onTalkStart={beginTalk}
+              onTalkEnd={finishTalk}
+              onTalkCancel={cancelTalk}
+              onPencil={openMagicPencil}
+              onDismiss={() => setOrbMenu(false)}
+            />
+          </div>
+        )}
+        {pencilOpen && <MagicPencil onClose={() => setPencilOpen(false)} />}
       </div>
     );
   }
@@ -1692,7 +2290,7 @@ export function FloatingAssistant({
               ? "⚡ Processing command..."
               : orbVoiceState === 'speaking'
                 ? "🔊 Speaking response..."
-                : (isOpen ? "Close Panel" : "FloatGPT (right-click and hold to talk)")
+                : (isOpen ? "Close Panel" : "FloatGPT (right-click to talk)")
         }
         animate={
           orbVoiceState === 'processing'
@@ -1804,7 +2402,7 @@ export function FloatingAssistant({
           initial={{ opacity: 0, scale: 0.95, transformOrigin: isLeft ? 'left center' : 'right center' }}
           animate={{ opacity: 1, scale: 1 }}
           transition={{ duration: 0.2 }}
-          className="absolute bg-panel border border-card-border rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+          className="float-panel absolute bg-panel border border-card-border rounded-2xl shadow-2xl flex flex-col overflow-hidden"
           style={{
             width: panelW,
             height: panelH,
@@ -1852,13 +2450,15 @@ export function FloatingAssistant({
                   >
                     <History className="w-4 h-4" />
                   </button>
-                  <button
-                    onClick={toggleCanvas}
-                    className={`p-1 rounded transition-all ${canvasActive ? 'bg-accent text-white shadow-sm ring-1 ring-accent/40' : 'hover:bg-panel-hover text-text-muted hover:text-text-primary'}`}
-                    title="Screen Canvas & Drawing Overlay (Draw on screen)"
-                  >
-                    <Paintbrush className="w-4 h-4" />
-                  </button>
+                  {FEATURE_FLAGS.screenCanvas && (
+                    <button
+                      onClick={toggleCanvas}
+                      className={`p-1 rounded transition-all ${canvasActive ? 'bg-accent text-white shadow-sm ring-1 ring-accent/40' : 'hover:bg-panel-hover text-text-muted hover:text-text-primary'}`}
+                      title="Screen Canvas & Drawing Overlay (Draw on screen)"
+                    >
+                      <Paintbrush className="w-4 h-4" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={openNotices}

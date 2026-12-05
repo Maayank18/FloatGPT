@@ -36,6 +36,13 @@ function assert(cond: boolean, name: string) {
   const yt = detectLocalOsIntent('open youtube');
   assert(yt?.kind === 'open_url' && yt.url === 'https://youtube.com', 'youtube url');
 
+  const meet = detectLocalOsIntent('open google meet');
+  assert(meet?.kind === 'open_url' && meet.url === 'https://meet.google.com' && meet.label === 'Google Meet', 'google meet');
+  const home = detectLocalOsIntent('open google');
+  assert(home?.kind === 'open_url' && home.url === 'https://google.com', 'google home');
+  const corrected = detectLocalOsIntent('close the current tab and i asked you to open google meet not google');
+  assert(corrected?.kind === 'close_then_open' && corrected.url === 'https://meet.google.com', 'meet correction');
+
   const linkedinTab = detectLocalOsIntent('Open the LinkedIn tab that is open in the current session instead of opening a new tab.');
   assert(linkedinTab?.kind === 'open_url' && linkedinTab.url === 'https://linkedin.com' && linkedinTab.reuseOnly === true, 'open the linkedin tab already in this session');
   const leadTab = detectLocalOsIntent('Please open the lead code tab that is currently open.');
