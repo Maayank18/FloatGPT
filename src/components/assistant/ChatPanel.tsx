@@ -356,6 +356,7 @@ export function ChatPanel({
         setTimeout(() => setToastMessage(null), 3000);
       }
     } else {
+      stopSpeech();
       prevInputRef.current = input;
       await voiceServiceRef.current.start();
     }
@@ -475,12 +476,13 @@ export function ChatPanel({
     composerStampRef.current = 0;
     setAttachments([]);
     const modelSlash = isModelSlash(currentInput);
+    const anyKnownSlash = modelSlash || /^\/(?:notes?|pdf|doc|gmail|drive|docs|workspace)\b/i.test(currentInput);
     isTypingRef.current = true;
     setIsTyping(true);
 
     try {
       const planOnly = state.settings.aiConfig.isPlanMode === true;
-      if (!modelSlash) {
+      if (!anyKnownSlash) {
         const handsReply = await replyForHands(currentInput, planOnly, state.messages);
         if (handsReply) {
           if (!stillRunning()) return;
@@ -499,7 +501,7 @@ export function ChatPanel({
       const glanceOn = state.settings?.privacy?.screenGlanceEnabled !== false;
       const glanceApi = typeof window !== 'undefined' ? window.electronAPI?.desktopContext : undefined;
 
-      if (!modelSlash && glanceOn && glanceIntent.wantsGlance && glanceApi?.glance) {
+      if (!anyKnownSlash && glanceOn && glanceIntent.wantsGlance && glanceApi?.glance) {
         const allowShot = state.settings?.privacy?.screenGlanceIncludeScreenshot !== false;
         const packet = await glanceApi.glance({
           includeScreenshot: allowShot && (glanceIntent.wantsVisual || !glanceIntent.wantsFolder),
@@ -516,7 +518,7 @@ export function ChatPanel({
             activeFiles: packet.folder?.items || []
           });
 
-          if (glanceIntent.wantsFolder && !glanceIntent.wantsVisual && packet.folder?.path) {
+          if (glanceIntent.wantsFolder && !glanceIntent.wantsVisual && packet.folder?.path && !packet.folder?.projectBrief && !/\b(brief|summary|summarize|understand|explain|overview)\b/i.test(currentInput)) {
             const local = formatLocalFolderReply(packet);
             if (local) {
               const localId = generateId();
@@ -555,7 +557,7 @@ export function ChatPanel({
             : (currentAttachments || []);
 
           const visionOverride = resolveVisionOverride(state, hasShot);
-          const glanceAttachmentsForModel: Attachment[] | undefined = hasShot && (visionOverride || usesLocalChat(state) || ['google', 'openai'].includes(state.settings?.aiConfig?.selectedProvider))
+          const glanceAttachmentsForModel: Attachment[] | undefined = hasShot && (visionOverride || usesLocalChat(state) || ['google', 'openai', 'anthropic'].includes(state.settings?.aiConfig?.selectedProvider))
             ? glanceAttachments
             : (!hasShot && currentAttachments?.length ? currentAttachments : undefined);
           const noVisionNote = hasShot && !glanceAttachmentsForModel

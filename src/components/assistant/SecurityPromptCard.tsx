@@ -35,7 +35,14 @@ export const SecurityPromptCard: React.FC<SecurityPromptCardProps> = ({
         return;
       }
       setStatus('executed');
-      setNote(res?.success ? 'Done. Take a look.' : output.startsWith('[SECURITY VIOLATION]') ? 'I left that alone.' : 'That didn’t go through.');
+      if (output.startsWith('[SECURITY VIOLATION]')) {
+        setNote('I left that alone.');
+      } else if (!res?.success) {
+        setNote(output && output !== 'Process exited with code 1' ? `That didn’t go through: ${output.slice(0, 240)}` : 'That didn’t go through.');
+      } else {
+        const generic = !output || /^Executed script successfully\.$/i.test(output.trim());
+        setNote(generic ? 'Done. Take a look.' : output.trim().slice(0, 1200));
+      }
       if (onExecuted) onExecuted(output, !!res?.success);
     } catch (err: any) {
       setStatus('executed');

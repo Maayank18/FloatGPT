@@ -72,7 +72,8 @@ export async function generateAIResponse(
   // ─── 0. Zero-Token Deterministic Fast-Path Router ─────────────
   // Plan mode writes the Plan. It must not be intercepted by app launch or messaging.
   const screenReading = prompt.includes('[FLOATGPT_DESKTOP_GLANCE]');
-  if (!planOnly && !attachments?.length && !isModelSlash(prompt) && !screenReading) {
+  const isLocalSlash = /^\/(?:notes?|pdf|doc|gmail|drive|docs|workspace)\b/i.test(prompt.trim());
+  if ((!planOnly || isLocalSlash) && !attachments?.length && !isModelSlash(prompt) && !screenReading) {
     const fastResult = await tryFastRoute(prompt, state);
     if (fastResult.handled) {
       TokenTelemetry.record({
@@ -136,9 +137,15 @@ export async function generateAIResponse(
     'gemma2-9b-it',
     'mixtral-8x7b-32768'
   ];
+  const defaultCloudModels: Record<string, string> = {
+    groq: 'openai/gpt-oss-120b',
+    google: 'gemini-2.5-flash',
+    openai: 'gpt-4o-mini',
+    anthropic: 'claude-3-5-haiku-20241022',
+  };
   let model = route.local
     ? route.model!
-    : (overrideConfig?.model || (config.selectedModels?.[providerId as keyof typeof config.selectedModels] || (providerId === 'groq' ? 'openai/gpt-oss-120b' : 'gemini-2.5-flash')));
+    : (overrideConfig?.model || (config.selectedModels?.[providerId as keyof typeof config.selectedModels] || defaultCloudModels[providerId] || 'gemini-2.5-flash'));
   if (!route.local && providerId === 'groq' && !validGroqModels.includes(model)) {
     model = 'openai/gpt-oss-120b';
   }
@@ -178,17 +185,18 @@ export async function generateAIResponse(
   try {
     // ─── 2. Intercept Slash Commands ─────────────────────────────
     const slashResult = processSlashCommand(prompt, state);
+    const activeSlash = slashResult.isCommand && Boolean(slashResult.command);
     const isDropBrief = prompt.includes('[FLOATGPT_DROP_BRIEF]');
 
     // ─── 3. Classify Intent ──────────────────────────────────────
     let mode: AIIntentMode = 'general_chat';
-    if (isDropBrief) {
+    if (isDropBrief || activeSlash) {
       mode = 'general_chat';
     } else if (planOnly) {
       mode = /\b(add|update|reschedule|mark|complete|finish|defer|rename|move|push)\b.{0,40}\b(task|goal|project|deadline|todo)\b/i.test(prompt)
         ? 'plan_update'
         : 'plan_create';
-    } else if (overrideConfig?.isOsAgent || slashResult.isCommand) {
+    } else if (overrideConfig?.isOsAgent) {
       mode = 'general_chat';
     } else if (state.settings?.features?.autoPlanSync !== false) {
       mode = autoPlanIntent(prompt) || await classifyIntent(prompt, isPlanModeToggle, provider, { apiKey, fallbackApiKeys, model });
@@ -204,7 +212,7 @@ export async function generateAIResponse(
     const isDesktopGlance = prompt.includes('[FLOATGPT_DESKTOP_GLANCE]');
 
     // ─── 5. Build System Instruction ─────────────────────────────
-    let systemInstruction = !planOnly && slashResult.isCommand 
+    let systemInstruction = activeSlash
       ? slashResult.systemInstruction!
       : buildSystemInstructionForMode(state, mode, compressedState, customChatContext);
       
@@ -212,9 +220,9 @@ export async function generateAIResponse(
       systemInstruction = `You are FloatGPT OS agent. Call execute_os_command with one complete ${isMac ? 'zsh/osascript' : 'PowerShell'} script. Never truncate. Never invent RAM/CPU — those are handled locally. No destructive commands.`;
     }
 
-    const requiresJson = slashResult.isCommand ? false : (mode === 'plan_create' || mode === 'plan_update');
+    const requiresJson = activeSlash ? false : (mode === 'plan_create' || mode === 'plan_update');
 
-    const historyTurns = overrideConfig?.skipHistory || isDesktopGlance || isDropBrief || slashResult.isCommand
+    const historyTurns = overrideConfig?.skipHistory || isDesktopGlance || isDropBrief || activeSlash
       ? 0
       : overrideConfig?.isOsAgent
         ? 2
@@ -234,16 +242,16 @@ export async function generateAIResponse(
       historyTurns
     );
 
-    if (planOnly && recentHistory.length > 0) {
+    if (planOnly && !activeSlash && recentHistory.length > 0) {
       systemInstruction += '\n\nEarlier messages in this window are details for this same plan. Use the names and times already given. Return the plan JSON. Do not reply as a conversation.';
-    } else if (recentHistory.length > 0 && !slashResult.isCommand) {
+    } else if (recentHistory.length > 0 && !activeSlash) {
       systemInstruction += '\n\nYou are continuing this same chat. Remember names, decisions, and facts in the messages you can see. Do not ask the user to repeat them. Messages older than the latest 50 are not included. Do not invent them.';
     }
 
     // ─── 7. Contextual RAG Injection ─────────────────────────────
-    let finalPrompt = !planOnly && slashResult.isCommand ? slashResult.strippedPrompt : prompt;
+    let finalPrompt = activeSlash ? slashResult.strippedPrompt : prompt;
     if (isDropBrief) finalPrompt = finalPrompt.replace('[FLOATGPT_DROP_BRIEF]', '').trim();
-    if (!planOnly && slashResult.isCommand && slashResult.command && isModelSlash(prompt)) {
+    if (activeSlash && slashResult.command && isModelSlash(prompt)) {
       const subject = slashSubject(slashResult.command, slashResult.strippedPrompt, transcript);
       if (!subject) return { message: missingSlashHelp(slashResult.command) };
       finalPrompt = subject;
@@ -267,12 +275,17 @@ export async function generateAIResponse(
     const lowerPrompt = prompt.toLowerCase();
     const requiresOsTool = !planOnly && !isDesktopGlance && !isDropBrief && (overrideConfig?.isOsAgent ||
       (!slashResult.isCommand && !requiresJson && (
-        /\b(open|launch|start|kholo|run)\b/i.test(lowerPrompt)
+        /\b(open|launch|start|kholo|run|close|bandkaro)\b/i.test(lowerPrompt)
         || /\b(whatsapp|youtube|spotify|calculator|notepad|settings|chrome|edge|browser|terminal|cmd|powershell|explorer|word|excel|code)\b/i.test(lowerPrompt)
         || /\b(volume|mute|unmute)\b/i.test(lowerPrompt)
-        || /\b(create|write)\s+(a\s+)?(file|folder)\b/i.test(lowerPrompt)
+        || /\b(create|make|write|append|edit|update|rename|move|copy|delete|remove|count|list|read|inspect)\b.{0,40}\b(file|files|folder|folders|directory|directories|path|desktop|documents|downloads|screenshots?|ss|project|repo|codebase)\b/i.test(lowerPrompt)
+        || /\b(rename|delete|remove|append|write|create)\b.{0,40}\.[a-z0-9]{1,5}\b/i.test(lowerPrompt)
         || /\b(fill|form|entries|type|paste|input|bhar|daal)\b/i.test(lowerPrompt)
       )));
+
+    if (requiresOsTool && !overrideConfig?.isOsAgent) {
+      systemInstruction += `\n\nWhen the user asks to create, write, rename, delete, move, inspect, count, open, or close local files, folders, or desktop apps, call execute_os_command with one complete ${isMac ? 'zsh/osascript' : 'PowerShell'} script. Never claim an OS action ran or invent file contents or counts without calling execute_os_command.`;
+    }
 
     const tools = (typeof window !== 'undefined' && (window as any).electronAPI && requiresOsTool) ? [
       {
@@ -364,7 +377,10 @@ export async function generateAIResponse(
       systemInstruction += '\n\nThe user asked for live information. Use the LIVE SOURCES in the message. Do not replace them with older knowledge.';
     }
 
-    systemInstruction += `\n\n${languageRule(prompt, requiresJson)}\n\n${CONFIDENTIALITY_RULE}`;
+    const skipLangRule = activeSlash && (slashResult.command === 'translate' || slashResult.command === 'diagram');
+    systemInstruction += skipLangRule
+      ? `\n\n${CONFIDENTIALITY_RULE}`
+      : `\n\n${languageRule(prompt, requiresJson)}\n\n${CONFIDENTIALITY_RULE}`;
 
     // ─── 11. Execute Model Call with Bounded Retries ─────────────
     const result = await executeWithFallback(
@@ -486,7 +502,12 @@ export async function generateAIResponse(
 
       if (typeof window !== 'undefined' && (window as any).electronAPI) {
         const executionResult = await (window as any).electronAPI.flow.executeScript(script);
-        return { message: executionResult.success ? 'Done. Take a look.' : 'That didn’t go through.' };
+        const out = String(executionResult?.output || '').trim();
+        if (!executionResult?.success) {
+          return { message: out ? `That didn’t go through: ${out.slice(0, 400)}` : 'That didn’t go through.' };
+        }
+        const generic = !out || /^(Executed script successfully\.|Opened Windows Settings\.|Brought .+ to the front\.)$/i.test(out);
+        return { message: generic ? 'Done. Take a look.' : out.slice(0, 3500) };
       }
     }
 

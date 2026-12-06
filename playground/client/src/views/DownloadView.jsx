@@ -6,11 +6,12 @@ import { LOCAL_MODELS, ModelPick, setupCommands } from '../components/ModelPick'
 import { OrbStage } from '../components/OrbStage';
 import { SiteFooter } from '../site/SiteFooter';
 
-const WINDOWS_RELEASE = { tag: 'v2.3.3', version: '2.3.3', asset: 'FloatGPT.Setup.2.3.3.exe' };
+const WINDOWS_RELEASE = { tag: 'v2.3.4', version: '2.3.4', asset: 'FloatGPT.Setup.2.3.4.exe' };
 const MAC_RELEASE = { tag: 'v2.1.2', version: '2.1.2', asset: 'FloatGPT-2.1.2-arm64.dmg' };
 const USE_COMMAND = 'npm run dev';
 
 const EARLIER_RELEASES = [
+  { version: '2.3.3', date: 'Dec 6, 2026', note: 'Hardened Google/email sign-in, confidentiality guardrails, and core stability across Desktop Orb and Playground.' },
   { version: '2.3.2', date: 'Dec 5, 2026', note: 'InkSight visual screen annotation (math graphs, architecture sketches, code snippets, Save to Notes), confidentiality guardrails, and cleaner Orb action menu.' },
   { version: '2.3.1', date: 'Nov 14, 2026', note: 'PreBrief executive intelligence powered by Tavily, Flowtion multi-block PDF dossiers, and live rates/news support.' },
   { version: '2.3.0', date: 'Nov 6, 2026', note: 'Shipped Home utilities: WhatsApp messaging, shop price comparison, Flowtion local files and notes, and live feed tools.' },

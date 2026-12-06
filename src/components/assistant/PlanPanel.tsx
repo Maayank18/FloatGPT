@@ -23,7 +23,14 @@ import {
   X,
 } from 'lucide-react';
 import { getSeverityAndText, urgencyPercent, shortDeadlineLabel } from '../../lib/time';
-import { ReflectionService } from '../../lib/reflection';
+import {
+  addStepToGoalInState,
+  archiveGoalInState,
+  archiveProjectInState,
+  completeTaskInState,
+  deleteGoalFromState,
+  deleteProjectFromState,
+} from '../../lib/planMutations';
 import { ExplainPopover } from './ExplainPopover';
 import { ExplainRecPopover } from './ExplainRecPopover';
 import { ExplainRecoveryPopover } from './ExplainRecoveryPopover';
@@ -197,41 +204,7 @@ export function PlanPanel({
     if (isHistoryView) return;
     const title = (stepDrafts[goalId] || '').trim();
     if (!title) return;
-    setState((prev: AppState) => {
-      const existing = prev.projects.find(
-        (p) => p.goalId === goalId && p.status !== 'Archived' && p.status !== 'Completed'
-      );
-      const projectId = existing?.id || generateId();
-      const projects = existing
-        ? prev.projects
-        : [
-            ...prev.projects,
-            {
-              id: projectId,
-              goalId,
-              title: prev.goals.find((g) => g.id === goalId)?.title || 'Steps',
-              description: '',
-              progress: 0,
-              createdAt: Date.now(),
-              status: 'Active' as const,
-            },
-          ];
-      return {
-        ...prev,
-        projects,
-        tasks: [
-          ...prev.tasks,
-          {
-            id: generateId(),
-            projectId,
-            title,
-            status: 'Planned' as const,
-            createdAt: Date.now(),
-            priority: 'Normal',
-          },
-        ],
-      };
-    });
+    setState((prev: AppState) => addStepToGoalInState(prev, goalId, title, generateId));
     setStepDrafts((prev) => ({ ...prev, [goalId]: '' }));
   };
 
@@ -244,82 +217,7 @@ export function PlanPanel({
     if (currentStatus === 'Completed' || currentStatus === 'Archived') return;
     playSoftBeep();
 
-    setState((prev: AppState) => {
-      const tasks = prev.tasks.map((t) =>
-        t.id === taskId ? { ...t, status: 'Completed' as const, completedAt: Date.now() } : t
-      );
-
-      let nextState = { ...prev, tasks };
-      const completedTask = prev.tasks.find((t) => t.id === taskId);
-      if (completedTask) {
-        nextState = ReflectionService.onTaskCompleted(nextState, completedTask);
-      }
-
-      let history = [...(nextState.history || [])];
-
-      const updatedProjects = nextState.projects.map((p) => {
-        const pTasks = tasks.filter((t) => t.projectId === p.id);
-        const pTotal = pTasks.length;
-        const pCompleted = pTasks.filter(
-          (t) => t.status === 'Completed' || t.status === 'Archived'
-        ).length;
-        const progress = pTotal === 0 ? 0 : Math.round((pCompleted / pTotal) * 100);
-        if (progress === 100 && p.progress !== 100) {
-          const parent = prev.goals.find((g) => g.id === p.goalId);
-          const sameName =
-            parent && parent.title.trim().toLowerCase() === p.title.trim().toLowerCase();
-          if (!sameName) {
-            history.push({
-              id: `hist_p_${p.id}_${Date.now()}`,
-              entityId: p.id,
-              entityType: 'Project',
-              title: p.title,
-              completedAt: Date.now(),
-            });
-          }
-        }
-        return {
-          ...p,
-          progress,
-          status: progress === 100 ? ('Completed' as const) : p.status,
-          completedAt: progress === 100 && p.progress !== 100 ? Date.now() : p.completedAt,
-        };
-      });
-
-      const updatedGoals = prev.goals.map((g) => {
-        const gProjects = updatedProjects.filter((p) => p.goalId === g.id);
-        if (gProjects.length === 0) return g;
-        const totalP = gProjects.reduce((acc, p) => acc + p.progress, 0);
-        const progress = Math.round(totalP / gProjects.length);
-        if (progress === 100 && g.progress !== 100) {
-          history.push({
-            id: `hist_g_${g.id}_${Date.now()}`,
-            entityId: g.id,
-            entityType: 'Goal',
-            title: g.title,
-            completedAt: Date.now(),
-          });
-        }
-        return {
-          ...g,
-          progress,
-          status: progress === 100 ? ('Completed' as const) : g.status,
-          completedAt: progress === 100 && g.progress !== 100 ? Date.now() : g.completedAt,
-        };
-      });
-
-      if (completedTask) {
-        history.push({
-          id: generateId(),
-          entityId: completedTask.id,
-          entityType: 'Task',
-          title: completedTask.title,
-          completedAt: Date.now(),
-        });
-      }
-
-      return { ...prev, tasks, projects: updatedProjects, goals: updatedGoals, history };
-    });
+    setState((prev: AppState) => completeTaskInState(prev, taskId, generateId));
   };
 
   const handleClearCompletedPlans = () => {
@@ -457,24 +355,11 @@ export function PlanPanel({
   );
 
   const archiveGoal = (goalId: string) => {
-    setState((prev: AppState) => ({
-      ...prev,
-      goals: prev.goals.map((g: Goal) => (g.id === goalId ? { ...g, status: 'Archived' } : g)),
-    }));
+    setState((prev: AppState) => archiveGoalInState(prev, goalId));
   };
 
   const deleteGoal = (goalId: string) => {
-    setState((prev: AppState) => {
-      const projectIds = new Set(
-        prev.projects.filter((p: Project) => p.goalId === goalId).map((p: Project) => p.id)
-      );
-      return {
-        ...prev,
-        goals: prev.goals.filter((g: Goal) => g.id !== goalId),
-        projects: prev.projects.filter((p: Project) => p.goalId !== goalId),
-        tasks: prev.tasks.filter((t: Task) => !projectIds.has(t.projectId)),
-      };
-    });
+    setState((prev: AppState) => deleteGoalFromState(prev, goalId));
   };
 
   // Find parent context for the hero focus card
@@ -765,21 +650,21 @@ export function PlanPanel({
           )}
 
           {/* Action Row */}
-          {nextStep && !isHistoryView && (
+          {heroTask && !isHistoryView && (
             <div className="flex items-center justify-between pt-0.5">
               <button
                 type="button"
-                onClick={() => handleTaskCheck(nextStep.id, nextStep.status)}
+                onClick={() => handleTaskCheck(heroTask.id, heroTask.status)}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent text-white text-xs font-semibold hover:bg-accent-hover transition-colors shadow-xs cursor-pointer"
               >
                 <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                 <span>Mark Done</span>
               </button>
 
-              <ExplainPopover task={nextStep} state={state} context="Focus" />
+              <ExplainPopover task={heroTask} state={state} context="Focus" />
             </div>
           )}
-          {nextStep && heroSteps.length > 1 && (
+          {heroTask && heroSteps.length > 1 && (
             <p className="text-[10px] leading-snug text-text-muted">
               The list below is the rest of this plan. Mark this step done and the next one moves up.
             </p>
@@ -981,12 +866,7 @@ export function PlanPanel({
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    setState((prev: AppState) => ({
-                                      ...prev,
-                                      projects: prev.projects.map((p: Project) =>
-                                        p.id === project.id ? { ...p, status: 'Archived' } : p
-                                      ),
-                                    }))
+                                    setState((prev: AppState) => archiveProjectInState(prev, project.id))
                                   }
                                   className="text-[9px] px-1.5 py-0.5 border border-card-border rounded bg-panel text-text-muted hover:text-text-primary transition-colors cursor-pointer"
                                 >
@@ -995,12 +875,7 @@ export function PlanPanel({
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    setState((prev: AppState) => ({
-                                      ...prev,
-                                      projects: prev.projects.filter(
-                                        (p: Project) => p.id !== project.id
-                                      ),
-                                    }))
+                                    setState((prev: AppState) => deleteProjectFromState(prev, project.id))
                                   }
                                   className="text-[9px] px-1.5 py-0.5 border border-danger/30 rounded bg-danger/5 hover:bg-danger/20 text-danger transition-colors cursor-pointer"
                                 >

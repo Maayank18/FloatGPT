@@ -3,14 +3,14 @@
   <h3><strong>Your Omnipresent, Local-First Personal AI Companion</strong></h3>
   <p>Always on your desktop, never in your way. Chat, circle or underline anything on screen, automate everyday tasks, and keep your notes and research strictly private.</p>
   <p>
-    <img src="https://img.shields.io/badge/Windows-v2.3.3-1a73e8?style=flat-square" alt="Windows v2.3.3" />
+    <img src="https://img.shields.io/badge/Windows-v2.3.4-1a73e8?style=flat-square" alt="Windows v2.3.4" />
     <img src="https://img.shields.io/badge/Local--First-Ollama%20%2B%20IndexedDB-10b981?style=flat-square" alt="Local First" />
     <img src="https://img.shields.io/badge/License-Proprietary-8e918f?style=flat-square" alt="Proprietary license" />
   </p>
   <p>
     <a href="https://floatgpt.vercel.app/">Open Playground</a>
     ·
-    <a href="https://github.com/Maayank18/FloatGPT/releases/download/v2.3.3/FloatGPT.Setup.2.3.3.exe">Download for Windows (v2.3.3)</a>
+    <a href="https://github.com/Maayank18/FloatGPT/releases/download/v2.3.4/FloatGPT.Setup.2.3.4.exe">Download for Windows (v2.3.4)</a>
     ·
     <a href="https://github.com/Maayank18/FloatGPT">Star on GitHub</a>
   </p>
@@ -78,7 +78,7 @@ The **[FloatGPT Playground](https://floatgpt.vercel.app/)** pairs with the deskt
 
 ### Option 1: Windows Installer (Recommended)
 
-Download **[FloatGPT.Setup.2.3.3.exe](https://github.com/Maayank18/FloatGPT/releases/download/v2.3.3/FloatGPT.Setup.2.3.3.exe)** for Windows 10 or 11 (64-bit, ~100 MB).
+Download **[FloatGPT.Setup.2.3.4.exe](https://github.com/Maayank18/FloatGPT/releases/download/v2.3.4/FloatGPT.Setup.2.3.4.exe)** for Windows 10 or 11 (64-bit, ~100 MB).
 
 > [!NOTE]
 > If Windows SmartScreen warns about an unrecognized publisher, click **More info** and then **Run anyway**. You can also download directly from [floatgpt.vercel.app](https://floatgpt.vercel.app/).
@@ -125,7 +125,7 @@ VITE_ANTHROPIC_API_KEY=your_anthropic_key
 npm run pack:win
 ```
 
-The packaged installer outputs to `release/` as `FloatGPT Setup 2.3.3.exe`.
+The packaged installer outputs to `release/` as `FloatGPT Setup 2.3.4.exe`.
 
 ---
 

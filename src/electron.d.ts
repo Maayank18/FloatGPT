@@ -67,9 +67,10 @@ export interface ElectronAPI {
   /** Captures a screenshot. Returns base64 PNG data URL or null. */
   captureScreenshot: () => Promise<string | null>;
   /** Crop the screen behind the orb to a rectangle in window CSS pixels. */
-  captureRegion?: (rect: { x: number; y: number; width: number; height: number; ocr?: boolean }) => Promise<{
+  captureRegion?: (rect: { x: number; y: number; width: number; height: number; ocr?: boolean; enforcePrivacy?: boolean }) => Promise<{
     ok?: boolean;
     error?: string;
+    redacted?: boolean;
     image?: string;
     ocrText?: string;
     originX?: number;
@@ -87,7 +88,7 @@ export interface ElectronAPI {
       ok?: boolean;
       error?: string;
       foreground?: { app?: string; process?: string; title?: string; host?: string | null };
-      folder?: { path?: string; items?: string[] } | null;
+      folder?: { path?: string; items?: string[]; projectBrief?: string } | null;
       screenshot?: string | null;
       ocrText?: string;
       openWindows?: string[];

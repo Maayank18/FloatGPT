@@ -9,8 +9,10 @@ export function resolveVisionOverride(state: AppState, hasImage: boolean): Overr
   const keys = config.apiKeys || ({} as Record<string, string>);
   const selected = config.selectedProvider;
 
+  if (selected === 'ollama') return undefined;
   if (selected === 'google' && keys.google?.trim()) return undefined;
   if (selected === 'openai' && keys.openai?.trim()) return undefined;
+  if (selected === 'anthropic' && keys.anthropic?.trim()) return undefined;
 
   if (keys.google?.trim()) {
     return {
@@ -24,6 +26,13 @@ export function resolveVisionOverride(state: AppState, hasImage: boolean): Overr
       providerId: 'openai',
       model: config.selectedModels?.openai || 'gpt-4o',
       apiKey: keys.openai.trim()
+    };
+  }
+  if (keys.anthropic?.trim()) {
+    return {
+      providerId: 'anthropic',
+      model: config.selectedModels?.anthropic || 'claude-3-7-sonnet-20250219',
+      apiKey: keys.anthropic.trim()
     };
   }
   return undefined;

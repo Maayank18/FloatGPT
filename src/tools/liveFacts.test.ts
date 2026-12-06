@@ -5,6 +5,12 @@ assert.deepEqual(detectLiveFact('please tell current rate of one dollar'), { kin
 assert.deepEqual(detectLiveFact('how much is 75,000 rupees in dollars'), { kind: 'fx', amount: 75000, from: 'INR', to: 'USD' });
 assert.deepEqual(detectLiveFact('weather in New Delhi'), { kind: 'weather', place: 'new delhi' });
 assert.deepEqual(detectLiveFact('what is the weather'), { kind: 'weather', place: '' });
+assert.deepEqual(detectLiveFact('aaj delhi ka temperature kitna hai'), { kind: 'weather', place: 'delhi' });
+assert.deepEqual(detectLiveFact('today dilli ka mausam kaisa hai'), { kind: 'weather', place: 'delhi' });
+assert.deepEqual(detectLiveFact('delhi temperature today'), { kind: 'weather', place: 'delhi' });
+assert.deepEqual(detectLiveFact('आज दिल्ली का तापमान कितना है'), { kind: 'weather', place: 'delhi' });
+assert.deepEqual(detectLiveFact('دلی کا ٹمپریچر کتنا ہے؟'), { kind: 'weather', place: 'delhi' });
+assert.deepEqual(detectLiveFact('aaj delhi ka aqi kitna hai'), { kind: 'air', place: 'delhi' });
 assert.deepEqual(detectLiveFact('bitcoin price'), { kind: 'crypto', id: 'bitcoin', label: 'Bitcoin' });
 assert.equal(detectLiveFact('what is bitcoin'), null);
 assert.equal(detectLiveFact('open chrome'), null);

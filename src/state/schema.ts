@@ -62,6 +62,9 @@ export function normalizeAppState(raw: any): AppState {
     risks: Array.isArray(source.risks) ? source.risks : INITIAL_STATE.risks,
     resources: Array.isArray(source.resources) ? source.resources : INITIAL_STATE.resources,
     history: Array.isArray(source.history) ? source.history : INITIAL_STATE.history,
+    pastSessions: Array.isArray(source.pastSessions)
+      ? source.pastSessions.filter((s: any) => s && typeof s === 'object' && s.id)
+      : INITIAL_STATE.pastSessions,
     messages: Array.isArray(source.messages) ? source.messages : INITIAL_STATE.messages,
     playgroundMessages: Array.isArray(source.playgroundMessages) ? source.playgroundMessages : INITIAL_STATE.playgroundMessages,
     recommendations: Array.isArray(source.recommendations) ? source.recommendations : INITIAL_STATE.recommendations,

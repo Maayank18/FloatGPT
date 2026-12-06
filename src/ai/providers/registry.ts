@@ -42,13 +42,14 @@ const ProviderRegistry: Record<string, AIProvider> = {
   anthropic: {
     id: 'anthropic',
     name: 'Anthropic (Claude)',
-    generate: fetchAnthropic
+    generate: async (apiKey, model, sys, hist, prompt, temp, maxT, isPlanMode, atts, useWebSearch, tools) =>
+      fetchAnthropic(apiKey, model, sys, hist, prompt, temp, maxT, isPlanMode, atts, useWebSearch, tools)
   },
   ollama: {
     id: 'ollama',
     name: 'Ollama (Local)',
-    generate: async (apiKey, model, sys, hist, prompt, temp, maxT, isPlanMode, atts, useWebSearch) =>
-      fetchOllama(apiKey, model, sys, hist, prompt, temp, maxT, isPlanMode, atts, useWebSearch)
+    generate: async (apiKey, model, sys, hist, prompt, temp, maxT, isPlanMode, atts, useWebSearch, tools) =>
+      fetchOllama(apiKey, model, sys, hist, prompt, temp, maxT, isPlanMode, atts, useWebSearch, tools)
   }
 };
 

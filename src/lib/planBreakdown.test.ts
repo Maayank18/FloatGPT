@@ -23,4 +23,16 @@ const plain = breakDown('clean the desk', now);
 assert.ok(plain.steps.length >= 2);
 assert.equal(plain.steps[0].title.includes('clean the desk') || plain.title.toLowerCase().includes('clean'), true);
 
+const friday = breakDown('Launch product sprint by Friday at 5pm', now);
+assert.ok(friday.deadlineAt, 'detects Friday weekday and clock deadline');
+const fridayDate = new Date(friday.deadlineAt as number);
+assert.equal(fridayDate.getDay(), 5);
+assert.equal(fridayDate.getHours(), 17);
+
+const tomorrow = breakDown('Submit pitch deck tomorrow at 10:30 am', now);
+assert.ok(tomorrow.deadlineAt);
+assert.equal(new Date(tomorrow.deadlineAt as number).getDate(), 2);
+assert.equal(new Date(tomorrow.deadlineAt as number).getHours(), 10);
+assert.equal(new Date(tomorrow.deadlineAt as number).getMinutes(), 30);
+
 console.log('plan breakdown tests passed');

@@ -51,6 +51,15 @@ function assert(cond: boolean, name: string) {
   });
   assert(problem.includes('Do not copy the statement') && !problem.includes('Name the apps'), 'a problem on screen is explained, not read aloud');
 
+  const projectBrief = detectGlanceIntent('understand and give a brief of this project');
+  assert(projectBrief.wantsGlance && projectBrief.wantsFolder, 'project brief triggers folder-aware glance');
+
+  const blockWithBrief = buildGlancePromptBlock({
+    foreground: { app: 'Visual Studio Code', title: 'server.ts - FloatGPT - Visual Studio Code' },
+    folder: { path: 'C:\\Projects\\FloatGPT', items: ['package.json', 'src/'], projectBrief: 'package.json: name=FloatGPT, version=2.3.4' },
+  });
+  assert(blockWithBrief.includes('FloatGPT') && blockWithBrief.includes('package.json: name=FloatGPT'), 'project brief metadata passes through');
+
   const local = formatLocalFolderReply({
     foreground: { title: 'Desktop' },
     folder: { path: 'C:\\Users\\Me\\Desktop', items: ['Projects/', 'notes.txt'] }

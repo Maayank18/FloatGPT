@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { blocksFromDraft, isPdfTopic, pdfBody, pdfTopic, titleFromTopic } from './pdfBrief';
 
 assert.equal(pdfBody('/pdf create a pdf on india'), 'create a pdf on india');
+assert.equal(pdfBody('/doc weekly status update'), 'weekly status update');
 assert.equal(pdfBody('make a pdf: shipping notes'), 'shipping notes');
 assert.equal(isPdfTopic('create a pdf on india'), true);
 assert.equal(pdfTopic('create a pdf on india'), 'india');

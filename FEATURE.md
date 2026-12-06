@@ -2,15 +2,15 @@
   <img src="docs/logo.png" alt="FloatGPT Logo" width="550" />
   <br />
   <h1>FloatGPT — Feature & Capability Master Atlas</h1>
-  <p><b>Version 2.3.3 (Windows) • macOS build remains 2.1.2 • Comprehensive Architectural, System & Feature Specification</b></p>
+  <p><b>Version 2.3.4 (Windows) • macOS build remains 2.1.2 • Comprehensive Architectural, System & Feature Specification</b></p>
   <p><i>The Autonomous, Omnipotent OS Companion for Calm Execution, Deep Focus & Desktop Automation across Windows & macOS</i></p>
 </div>
 
 **2.3.1 (6 Nov 2026).** PreBrief executive pre-meeting briefing agent powered by Tavily 30-day temporal research, anti-crawler debris firewall, Flowtion multi-block PDF dossier engine with native dark-mode canvas rendering, Plan Panel 1-click execution, and FlowPing WhatsApp scheduling. Version 2.3.0 is the previous Windows build.
 
-## Current overlook (v2.3.3)
+## Current overlook (v2.3.4)
 
-Version 2.3.3 for Windows refines **InkSight** visual screen annotation (tight underline isolation, math graphs, hand-drawn concept sketches, code snippets, and 1-click Save to Notes), adds privacy and confidentiality guardrails across chat and Glance, polishes the Orb action menu, and hardens Google/email authentication and CORS handling across Desktop Orb, localhost, and Vercel. The macOS installer remains 2.1.2 and stays off the public download page. Everything below is in the product now.
+Version 2.3.4 for Windows introduces the AI-integrated **Screen Canvas Studio** (dual-layer HiDPI drawing, calligraphic handwriting ink, multi-line contrast notes, Type-Any-Shape vector library + AI shape synthesis, composite screen+ink Ask AI insights, and privacy-enforced region capture), alongside full Ollama/BYOK parity, persistent account history across sign-out/re-login, and Hindi/Hinglish voice language recovery. The macOS installer remains 2.1.2 and stays off the public download page. Everything below is in the product now.
 
 ### Home
 * **FlowPing.** Schedule a WhatsApp message and send a missed one when the app was closed.
@@ -201,7 +201,7 @@ FloatGPT defaults to **Groq `GPT OSS 120B` (`openai/gpt-oss-120b`)**, with insta
 The public site is the download and the Guide. Playground chat and the API-key page are not linked from public navigation. API keys are entered in the orb Settings.
 * **Execution Telemetry**: Calculates completion rates, plan accuracy percentages, and peak productivity windows.
 * **Isolated Transcripts**: Website conversations remain isolated from the Desktop Orb. The two transcripts never overwrite each other.
-* **Download**: The Windows installer is 2.3.3. The macOS build remains 2.1.2 and is not shown on the site.
+* **Download**: The Windows installer is 2.3.4. The macOS build remains 2.1.2 and is not shown on the site.
 
 ---
 
@@ -240,6 +240,6 @@ The public site is the download and the Guide. Playground chat and the API-key p
 ---
 
 <div align="center">
-  <h3>FloatGPT v2.3.3 — PLAN. EXECUTE. RECOVER.</h3>
+  <h3>FloatGPT v2.3.4 — PLAN. EXECUTE. RECOVER.</h3>
   <p><i>Engineered for peak focus, deep work, and calm execution across macOS and Windows.</i></p>
 </div>

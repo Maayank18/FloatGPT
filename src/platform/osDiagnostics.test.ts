@@ -128,5 +128,62 @@ Two processes use a shared integer as a lock by separately reading 0 then writin
   assert(msgBattery.includes('34%'), 'formats battery percent');
   assert(msgBattery.includes('Discharging (On Battery)'), 'formats battery statusText');
 
+  assert(detectSystemDiagIntent('how many screenshots are present') === 'screenshots', 'screenshots count');
+  assert(detectSystemDiagIntent('how many ss do i have') === 'screenshots', 'ss shorthand count');
+  assert(detectSystemDiagIntent('how many folders and screenshots are present') === 'folders_and_screenshots', 'combined folders and screenshots');
+  assert(detectSystemDiagIntent('how many folder and ss are present') === 'folders_and_screenshots', 'combined folder and ss');
+
+  const msgShots = formatDiagMessage('folders_and_screenshots', {
+    ok: true,
+    desktopFolders: { path: 'C:\\Users\\Me\\Desktop', count: 2, folders: ['Projects', 'Notes'] },
+    screenshots: {
+      count: 4,
+      totalBytes: 2097152,
+      totalMb: 2,
+      totalGb: 0,
+      locations: [{ dir: 'Pictures\\Screenshots', count: 4 }],
+      recent: [{ name: 'Screenshot 1.png', folder: 'Pictures\\Screenshots', sizeMb: 0.5, date: '06/12/2026' }]
+    }
+  });
+  assert(msgShots.includes('2 folders') && msgShots.includes('4 screenshots'), 'formats combined folders and screenshots');
+
+  assert(detectSystemDiagIntent('how many total folder , apllications are present in desktop i want the count') === 'desktop_items', 'desktop folders and applications with typo');
+  assert(detectSystemDiagIntent('how many apps are on my desktop') === 'desktop_items', 'desktop applications count');
+
+  const msgDesktopItems = formatDiagMessage('desktop_items', {
+    ok: true,
+    desktopItems: {
+      paths: ['C:\\Users\\Mayank Garg\\OneDrive\\Desktop', 'C:\\Users\\Public\\Desktop'],
+      total: 3,
+      folderCount: 1,
+      appCount: 2,
+      fileCount: 0,
+      folders: ['Projects'],
+      apps: ['Antigravity IDE', 'Microsoft Edge'],
+      files: [],
+    }
+  });
+  assert(msgDesktopItems.includes('1 folder') && msgDesktopItems.includes('2 applications') && msgDesktopItems.includes('Antigravity IDE') && msgDesktopItems.includes('Microsoft Edge'), 'formats full desktop folders and apps');
+  assert(
+    msgDesktopItems.includes('| Category | Count |') &&
+    msgDesktopItems.includes('\n- **Projects**') &&
+    msgDesktopItems.includes('\n- **Antigravity IDE**') &&
+    !msgDesktopItems.includes('• '),
+    'renders markdown summary table and vertical bullet lists without inline wrapping'
+  );
+  assert(
+    msgFolders.includes('\n- 📁 **AI projects**') &&
+    msgRecordings.includes('\n- `demo.mp4`') &&
+    msgShots.includes('\n- `Screenshot 1.png`'),
+    'formats desktop folders, recordings, and screenshots as vertical markdown lists'
+  );
+
+  const staleMainFallback = formatDiagMessage('desktop_items', {
+    ok: true,
+    hostname: 'TEST-PC',
+    ram: { totalGb: 16, usedGb: 8, freeGb: 8, percent: 50 },
+  });
+  assert(!staleMainFallback.includes('RAM:') && staleMainFallback.includes('Restart FloatGPT'), 'specific diag kind never falls back to system overview');
+
   console.log('ALL OS DIAGNOSTIC INTENT & FORMATTING TESTS PASSED! ✅');
 }

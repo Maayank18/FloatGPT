@@ -9,7 +9,7 @@
  */
 
 import { resolveAlias } from '../agent/aliasResolver';
-import { chooseHeardSpeech } from './heardSpeech';
+import { chooseHeardSpeech, isUnwantedWhisperLanguage, isUrduOrArabicScript } from './heardSpeech';
 
 export interface VoiceServiceOptions {
   apiKey?: string;
@@ -23,6 +23,7 @@ export interface VoiceServiceOptions {
 
 export class VoiceService {
   private isRecording = false;
+  private sessionId = 0;
   private mediaRecorder: MediaRecorder | null = null;
   private audioChunks: Blob[] = [];
   private speechRecognition: any = null;
@@ -100,9 +101,12 @@ export class VoiceService {
   public async start(): Promise<void> {
     if (this.isRecording) return;
 
+    const mySession = ++this.sessionId;
     this.audioChunks = [];
     this.interimText = '';
     this.finalTranscript = '';
+    this.isRecording = true;
+    if (this.options.onStateChange) this.options.onStateChange(true);
     let speechRecognitionActive = false;
 
     // 1. Initialize Web Speech API for real-time live preview (if supported by environment)
@@ -112,39 +116,43 @@ export class VoiceService {
 
     if (SpeechRecognition) {
       try {
-        this.speechRecognition = new SpeechRecognition();
-        this.speechRecognition.continuous = true;
-        this.speechRecognition.interimResults = true;
-        this.speechRecognition.lang = 'en-IN';
+        const rec = new SpeechRecognition();
+        this.speechRecognition = rec;
+        rec.continuous = true;
+        rec.interimResults = true;
+        rec.lang = 'en-IN';
 
-        this.speechRecognition.onresult = (event: any) => {
+        rec.onresult = (event: any) => {
+          if (this.sessionId !== mySession || !this.isRecording) return;
+          let finals = '';
           let interim = '';
-          for (let i = event.resultIndex; i < event.results.length; i++) {
+          for (let i = 0; i < event.results.length; i++) {
             const transcript = event.results[i][0].transcript;
             if (event.results[i].isFinal) {
-              this.finalTranscript += transcript + ' ';
+              finals += transcript + ' ';
             } else {
               interim += transcript;
             }
           }
-          const fullCurrent = (this.finalTranscript + interim).trim();
+          this.finalTranscript = finals;
+          const fullCurrent = (finals + interim).trim();
           this.interimText = fullCurrent;
           if (this.options.onInterimResult && fullCurrent) {
             this.options.onInterimResult(resolveAlias(fullCurrent));
           }
         };
 
-        this.speechRecognition.onerror = (event: any) => {
+        rec.onerror = (event: any) => {
           console.warn('[VoiceService] WebSpeech notice (will transcribe with Whisper):', event.error);
         };
 
-        this.speechRecognition.onend = () => {
-          if (this.isRecording && this.speechRecognition) {
-            try { this.speechRecognition.start(); } catch (e) {}
+        rec.onend = () => {
+          if (this.sessionId === mySession && this.isRecording && this.speechRecognition === rec) {
+            try { rec.start(); } catch (e) {}
           }
         };
 
-        this.speechRecognition.start();
+        rec.start();
         speechRecognitionActive = true;
       } catch (err) {
         console.warn('[VoiceService] WebSpeech API unavailable, continuing with MediaRecorder:', err);
@@ -154,13 +162,20 @@ export class VoiceService {
     // 2. Initialize MediaRecorder for high-fidelity audio capture (Whisper backend)
     try {
       if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-        this.stream = await navigator.mediaDevices.getUserMedia({ 
+        const acquiredStream = await navigator.mediaDevices.getUserMedia({ 
           audio: {
             echoCancellation: true,
             noiseSuppression: true,
             autoGainControl: true
           } 
         });
+
+        // If the user released or cancelled before getUserMedia finished, release mic immediately!
+        if (this.sessionId !== mySession || !this.isRecording) {
+          acquiredStream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        this.stream = acquiredStream;
 
         let mimeType = '';
         if (typeof MediaRecorder !== 'undefined') {
@@ -181,42 +196,79 @@ export class VoiceService {
           }
         }
 
-        this.mediaRecorder = mimeType 
+        const recorder = mimeType 
           ? new MediaRecorder(this.stream, { mimeType }) 
           : new MediaRecorder(this.stream);
+        this.mediaRecorder = recorder;
 
-        this.mediaRecorder.ondataavailable = (event: BlobEvent) => {
-          if (event.data && event.data.size > 0) {
+        recorder.ondataavailable = (event: BlobEvent) => {
+          if (this.sessionId === mySession && event.data && event.data.size > 0) {
             this.audioChunks.push(event.data);
           }
         };
 
         // One recording, not slices. Slices drop the last word when the button is released.
-        this.mediaRecorder.start();
+        recorder.start();
       }
     } catch (mediaErr: any) {
+      if (this.sessionId !== mySession) return;
       console.error('[VoiceService] Microphone access error:', mediaErr);
       if (!speechRecognitionActive) {
+        this.isRecording = false;
+        if (this.options.onStateChange) this.options.onStateChange(false);
         if (this.options.onError) {
           this.options.onError(`Microphone error: ${mediaErr.message || 'Permission denied'}`);
         }
         return;
       }
     }
+  }
 
-    this.isRecording = true;
-    if (this.options.onStateChange) this.options.onStateChange(true);
+  /**
+   * Immediately abort active capture without transcribing or emitting old text.
+   */
+  public cancel(): void {
+    this.sessionId += 1;
+    this.isRecording = false;
+    if (this.options.onStateChange) this.options.onStateChange(false);
+    const recognition = this.speechRecognition;
+    this.speechRecognition = null;
+    if (recognition) {
+      try {
+        recognition.onend = null;
+        recognition.onresult = null;
+        recognition.abort ? recognition.abort() : recognition.stop();
+      } catch {}
+    }
+    const recorder = this.mediaRecorder;
+    this.mediaRecorder = null;
+    if (recorder && recorder.state !== 'inactive') {
+      try {
+        recorder.onstop = null;
+        recorder.ondataavailable = null;
+        recorder.stop();
+      } catch {}
+    }
+    if (this.stream) {
+      this.stream.getTracks().forEach((track) => track.stop());
+      this.stream = null;
+    }
+    this.finalTranscript = '';
+    this.interimText = '';
+    this.audioChunks = [];
   }
 
   /**
    * Stop recording and return transcribed text
    */
   public async stop(): Promise<string> {
-    if (!this.isRecording) return this.finalTranscript.trim();
+    const mySession = this.sessionId;
+    if (!this.isRecording) return '';
 
     // The last word is still in the air when the button comes up. Keep the mic
     // open briefly so that word is recorded, then stop.
     await new Promise((resolve) => setTimeout(resolve, 380));
+    if (this.sessionId !== mySession) return '';
 
     this.isRecording = false;
     if (this.options.onStateChange) this.options.onStateChange(false);
@@ -231,20 +283,22 @@ export class VoiceService {
       } catch (e) {}
       await new Promise((resolve) => setTimeout(resolve, 180));
     }
+    if (this.sessionId !== mySession) return '';
 
     // 2. Stop MediaRecorder and grab audio blob
     let audioBlob: Blob | null = null;
-    if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') {
+    const recorder = this.mediaRecorder;
+    this.mediaRecorder = null;
+    if (recorder && recorder.state !== 'inactive') {
       await Promise.race([
         new Promise<void>((resolve) => {
-          if (!this.mediaRecorder) return resolve();
-          this.mediaRecorder.onstop = () => {
-            const type = this.mediaRecorder?.mimeType || 'audio/webm';
+          recorder.onstop = () => {
+            const type = recorder.mimeType || 'audio/webm';
             audioBlob = new Blob(this.audioChunks, { type });
             resolve();
           };
           try {
-            this.mediaRecorder.stop();
+            recorder.stop();
           } catch (e) {
             resolve();
           }
@@ -255,7 +309,7 @@ export class VoiceService {
 
     // Fallback: If onstop didn't set audioBlob but audio chunks exist
     if (!audioBlob && this.audioChunks.length > 0) {
-      const type = this.mediaRecorder?.mimeType || 'audio/webm';
+      const type = recorder?.mimeType || 'audio/webm';
       audioBlob = new Blob(this.audioChunks, { type });
     }
 
@@ -265,10 +319,16 @@ export class VoiceService {
       this.stream = null;
     }
 
-    const browserHeard = this.finalTranscript.trim() || this.interimText.trim();
-    let whisperHeard = '';
+    if (this.sessionId !== mySession) return '';
 
-    if (audioBlob && (audioBlob as Blob).size > 200) {
+    const browserHeard = this.finalTranscript.trim() || this.interimText.trim();
+    const chunks = this.audioChunks;
+    this.finalTranscript = '';
+    this.interimText = '';
+    this.audioChunks = [];
+
+    let whisperHeard = '';
+    if (audioBlob && (audioBlob as Blob).size > 1000 && chunks.length > 0) {
       try {
         whisperHeard = (await this.transcribeWithWhisper(audioBlob)).trim();
       } catch (err: any) {
@@ -276,12 +336,8 @@ export class VoiceService {
       }
     }
 
-    let finalResult = resolveAlias(chooseHeardSpeech(browserHeard, whisperHeard));
-
-    // Cleanly reset internal transcription buffers so stale transcripts never bleed into subsequent queries
-    this.finalTranscript = '';
-    this.interimText = '';
-    this.audioChunks = [];
+    const chosen = chooseHeardSpeech(browserHeard, whisperHeard);
+    let finalResult = chosen ? resolveAlias(chosen) : '';
 
     if (this.options.onFinalResult && finalResult) {
       this.options.onFinalResult(finalResult);
@@ -302,14 +358,65 @@ export class VoiceService {
   }
 }
 
+async function callWhisperApi(options: {
+  blob: Blob;
+  extension: string;
+  key: string;
+  provider: 'groq' | 'openai';
+  mode: 'transcriptions' | 'translations';
+  language?: string;
+  responseFormat: 'verbose_json' | 'json';
+  fetchImpl: typeof fetch;
+}): Promise<{ ok: boolean; status: number; text: string; language?: string }> {
+  const { blob, extension, key, provider, mode, language, responseFormat, fetchImpl } = options;
+  const formData = new FormData();
+  formData.append('file', blob, `recording.${extension}`);
+  formData.append('model', provider === 'groq' ? 'whisper-large-v3' : 'whisper-1');
+  formData.append('temperature', '0');
+  formData.append('response_format', responseFormat);
+  formData.append('prompt', 'FloatGPT.');
+  if (language && mode === 'transcriptions') {
+    formData.append('language', language);
+  }
+
+  const base = provider === 'groq'
+    ? 'https://api.groq.com/openai/v1/audio'
+    : 'https://api.openai.com/v1/audio';
+
+  const response = await fetchImpl(`${base}/${mode}`, {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${key}`
+    },
+    body: formData
+  });
+
+  if (!response.ok) {
+    return { ok: false, status: response.status, text: '' };
+  }
+  const data = await response.json();
+  return {
+    ok: true,
+    status: response.status,
+    text: typeof data?.text === 'string' ? data.text.trim() : '',
+    language: typeof data?.language === 'string' ? data.language.trim() : undefined,
+  };
+}
+
 /**
  * Exported standalone helper for transcribing an audio blob using Groq Whisper Large-v3 or OpenAI Whisper.
  * Available to VoiceService, AmbientWakeEngine, and other voice subagents.
  */
 export async function transcribeBlobWithWhisper(
   blob: Blob,
-  customKeys?: { apiKey?: string; fallbackKeys?: string[]; provider?: 'groq' | 'openai' | 'auto' }
+  customKeys?: {
+    apiKey?: string;
+    fallbackKeys?: string[];
+    provider?: 'groq' | 'openai' | 'auto';
+    fetchImpl?: typeof fetch;
+  }
 ): Promise<string> {
+  const fetchImpl = customKeys?.fetchImpl || fetch;
   const candidateKeys: { key: string; provider: 'groq' | 'openai' }[] = [];
   const seen = new Set<string>();
 
@@ -372,31 +479,62 @@ export async function transcribeBlobWithWhisper(
 
   for (const { key, provider } of candidateKeys) {
     try {
-      const formData = new FormData();
-      formData.append('file', blob, `recording.${extension}`);
-      formData.append('model', provider === 'groq' ? 'whisper-large-v3' : 'whisper-1');
-      formData.append('temperature', '0');
-      formData.append('response_format', 'json');
-      formData.append('prompt', 'FloatGPT. Open settings, apps, bluetooth, wifi. Pause the video.');
-
-      const endpoint = provider === 'groq'
-        ? 'https://api.groq.com/openai/v1/audio/transcriptions'
-        : 'https://api.openai.com/v1/audio/transcriptions';
-
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${key}`
-        },
-        body: formData
+      let primary = await callWhisperApi({
+        blob,
+        extension,
+        key,
+        provider,
+        mode: 'transcriptions',
+        responseFormat: 'verbose_json',
+        fetchImpl
       });
-
-      if (response.ok) {
-        const data = await response.json();
-        if (data && typeof data.text === 'string') {
-          return data.text.trim();
-        }
+      if (!primary.ok && primary.status === 400) {
+        primary = await callWhisperApi({
+          blob,
+          extension,
+          key,
+          provider,
+          mode: 'transcriptions',
+          responseFormat: 'json',
+          fetchImpl
+        });
       }
+      if (!primary.ok) continue;
+      if (!primary.text) return '';
+
+      // Spoken Hindi/Hinglish is often misclassified by Whisper as Urdu (ur) in Perso-Arabic script.
+      // Re-run the same audio through English translation first, then Devanagari Hindi fallback.
+      if (isUrduOrArabicScript(primary.text) || isUnwantedWhisperLanguage(primary.language)) {
+        const translated = await callWhisperApi({
+          blob,
+          extension,
+          key,
+          provider,
+          mode: 'translations',
+          responseFormat: 'json',
+          fetchImpl
+        });
+        if (translated.ok && translated.text && !isUrduOrArabicScript(translated.text)) {
+          return translated.text;
+        }
+
+        const hindi = await callWhisperApi({
+          blob,
+          extension,
+          key,
+          provider,
+          mode: 'transcriptions',
+          language: 'hi',
+          responseFormat: 'json',
+          fetchImpl
+        });
+        if (hindi.ok && hindi.text && !isUrduOrArabicScript(hindi.text)) {
+          return hindi.text;
+        }
+        return '';
+      }
+
+      return primary.text;
     } catch (err) {
       console.warn(`[VoiceService] Failed to transcribe with key:`, err);
     }

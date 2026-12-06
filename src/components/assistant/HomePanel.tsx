@@ -1,16 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from '../../types';
-import { Activity, Briefcase, ChevronLeft, ChevronRight, GitPullRequest, Library, ShoppingCart, Video } from 'lucide-react';
+import { Briefcase, ChevronLeft, ChevronRight, Library, ShoppingCart, Video } from 'lucide-react';
 import { PriceComparePanel } from './PriceComparePanel';
 import { BesidePanel } from './BesidePanel';
 import { FEATURE_FLAGS } from '../../config/featureFlags';
 import { FlowtionPanel } from './FlowtionPanel';
 import { PreBriefPanel } from './PreBriefPanel';
-import { PCDoctorPanel } from './PCDoctorPanel';
-import { DevDeskPanel } from './DevDeskPanel';
 import { shelfCount } from '../../flowtion/shelf';
 import { listBriefings } from '../../briefing/preBriefStore';
-import { listDevDeskItems } from '../../devdesk/devDeskStore';
 import { ContactStore } from '../../agents/messenger/core/ContactStore';
 import { MessageJobStore } from '../../agents/messenger/scheduler/MessageJobStore';
 import { MessageScheduler } from '../../agents/messenger/scheduler/MessageScheduler';
@@ -42,10 +39,10 @@ function whenLabel(epoch: number): string {
 }
 
 export function HomePanel(_props: { state: AppState, setState: React.Dispatch<React.SetStateAction<AppState>>, onOpenPlan?: () => void }) {
-  const [page, setPage] = useState<'home' | 'whatsapp' | 'prices' | 'flowtion' | 'prebrief' | 'beside' | 'pcdoctor' | 'devdesk'>('home');
+  const [page, setPage] = useState<'home' | 'whatsapp' | 'prices' | 'flowtion' | 'prebrief' | 'beside'>('home');
   const [flowtionCount, setFlowtionCount] = useState(0);
   const [briefCount, setBriefCount] = useState(0);
-  const [devDeskCount, setDevDeskCount] = useState(0);
+  const mountedRef = useRef(true);
   const [contact, setContact] = useState('');
   const [national, setNational] = useState('');
   const [message, setMessage] = useState('');
@@ -63,14 +60,14 @@ export function HomePanel(_props: { state: AppState, setState: React.Dispatch<Re
 
   const saved = useMemo(() => [...devicePeople, ...linkPeople], [devicePeople, linkPeople]);
 
-  const refresh = async () => {
-    const [book, stored, flowCount, briefList, devList] = await Promise.all([
+  const refresh = useCallback(async () => {
+    const [book, stored, flowCount, briefList] = await Promise.all([
       ContactStore.getAll(),
       MessageJobStore.getAll(),
       shelfCount().catch(() => 0),
       listBriefings().catch(() => []),
-      listDevDeskItems().catch(() => []),
     ]);
+    if (!mountedRef.current) return;
     setDevicePeople(book.filter((item) => item.platform === 'whatsapp').map((item) => ({
       name: item.name,
       phone: item.phoneNormalized || item.identifier
@@ -82,29 +79,27 @@ export function HomePanel(_props: { state: AppState, setState: React.Dispatch<Re
     );
     setFlowtionCount(flowCount);
     setBriefCount(briefList.length);
-    setDevDeskCount(devList.length);
     const status = await window.electronAPI?.whatsapp?.linkedStatus?.();
-    if (!status) return;
+    if (!status || !mountedRef.current) return;
     setLinked(!!status.linked);
     setLinkPeople((status.contacts || []).map((item) => ({ name: item.name, phone: item.phone })));
-  };
+  }, []);
 
   useEffect(() => {
-    let stop = false;
+    mountedRef.current = true;
     refresh().catch(() => {});
     const unsub = window.electronAPI?.whatsapp?.onLinked?.((status) => {
-      if (stop) return;
+      if (!mountedRef.current) return;
       setLinked(!!status.linked);
       setLinkPeople((status.contacts || []).map((item) => ({ name: item.name, phone: item.phone })));
     });
-    shelfCount().then(setFlowtionCount).catch(() => {});
     const timer = window.setInterval(() => { refresh().catch(() => {}); }, 15000);
     return () => {
-      stop = true;
+      mountedRef.current = false;
       unsub?.();
       window.clearInterval(timer);
     };
-  }, []);
+  }, [refresh]);
 
   const schedule = async (event: React.FormEvent) => {
     event.preventDefault();

@@ -9,7 +9,9 @@ export async function fetchAnthropic(
   apiKey: string, model: string, systemInstruction: string,
   history: any[], prompt: string, temperature: number,
   maxTokens: number, isPlanMode: boolean,
-  attachments?: any[]
+  attachments?: any[],
+  _useWebSearch?: boolean,
+  tools?: any[]
 ) {
   const mapAttachments = (atts: any[]) => atts.map((att: any) => {
     const isBase64 = att.data.includes('base64,');
@@ -53,6 +55,14 @@ export async function fetchAnthropic(
     messages
   };
 
+  if (tools && tools.length > 0) {
+    payload.tools = tools.map((t: any) => ({
+      name: t.name,
+      description: t.description,
+      input_schema: t.parameters
+    }));
+  }
+
   const response = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
@@ -70,7 +80,17 @@ export async function fetchAnthropic(
   }
 
   const data = await response.json();
-  let text = data.content?.[0]?.text;
+  const blocks = Array.isArray(data.content) ? data.content : [];
+  const toolBlock = blocks.find((b: any) => b?.type === 'tool_use');
+  if (toolBlock) {
+    return {
+      isToolCall: true,
+      toolName: toolBlock.name,
+      toolArgs: toolBlock.input || {}
+    };
+  }
+  const textBlock = blocks.find((b: any) => b?.type === 'text');
+  let text = textBlock?.text;
   if (!text) throw new Error("No text returned from Anthropic API");
 
   if (isPlanMode || (text.trim().startsWith('{') && (text.includes('"newGoals"') || text.includes('"newTasks"') || text.includes('"newProjects"') || text.includes('"message"')))) {

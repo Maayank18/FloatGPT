@@ -10,6 +10,7 @@
 
 import type { ConversationTurn, Attachment } from './types';
 import { LOCAL_KEEP_ALIVE, LOCAL_MODEL_ID, LOCAL_NUM_CTX, OLLAMA_BASE_URL } from './localModel';
+import { parseStructuredResponse } from '../validation/response';
 
 /**
  * Generate a response using a local Ollama model.
@@ -23,9 +24,10 @@ export async function fetchOllama(
   prompt: string,
   temperature: number,
   maxTokens: number,
-  _isPlanMode: boolean,
+  isPlanMode: boolean,
   attachments?: Attachment[],
-  _useWebSearch?: boolean
+  _useWebSearch?: boolean,
+  tools?: any[]
 ): Promise<any> {
   const messages: Array<{ role: string; content: string; images?: string[] }> = [];
 
@@ -37,7 +39,7 @@ export async function fetchOllama(
     messages.push({ role: turn.role, content: turn.content });
   }
 
-  const isVisionModel = /vision|llava|moondream|\bvl\b|minicpm|bakllava|qwen3/i.test(model);
+  const isVisionModel = /vision|llava|moondream|\bvl\b|minicpm|bakllava|qwen3|gemma3/i.test(model);
   const images = isVisionModel
     ? (attachments || [])
         .filter((file) => file?.data && String(file.mimeType || '').startsWith('image/'))
@@ -55,24 +57,58 @@ export async function fetchOllama(
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 180_000);
 
-  try {
-    const res = await fetch(`${OLLAMA_BASE_URL}/api/chat`, {
+  const runChat = async (withTools: boolean) => {
+    const reqMessages = [...messages];
+    if (!withTools && tools && tools.length > 0) {
+      const toolHint = `If the user needs a local OS/file action, reply with ONLY valid JSON: {"execute_os_command":{"script":"<command>"}}`;
+      if (reqMessages[0]?.role === 'system') {
+        reqMessages[0] = { ...reqMessages[0], content: `${reqMessages[0].content}\n\n${toolHint}` };
+      } else {
+        reqMessages.unshift({ role: 'system', content: toolHint });
+      }
+    }
+    const bodyPayload: any = {
+      model: model || LOCAL_MODEL_ID,
+      messages: reqMessages,
+      stream: false,
+      think: false,
+      keep_alive: LOCAL_KEEP_ALIVE,
+      ...(isPlanMode ? { format: 'json' } : {}),
+      options: {
+        temperature,
+        num_predict: maxTokens,
+        num_ctx: LOCAL_NUM_CTX,
+      },
+    };
+    if (withTools && tools && tools.length > 0) {
+      bodyPayload.tools = tools.map((t: any) => ({
+        type: 'function',
+        function: {
+          name: t.name,
+          description: t.description,
+          parameters: t.parameters,
+        }
+      }));
+    }
+    return fetch(`${OLLAMA_BASE_URL}/api/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: model || LOCAL_MODEL_ID,
-        messages,
-        stream: false,
-        think: false,
-        keep_alive: LOCAL_KEEP_ALIVE,
-        options: {
-          temperature,
-          num_predict: maxTokens,
-          num_ctx: LOCAL_NUM_CTX,
-        },
-      }),
+      body: JSON.stringify(bodyPayload),
       signal: controller.signal,
     });
+  };
+
+  try {
+    let res = await runChat(Boolean(tools && tools.length > 0));
+    if (!res.ok && tools && tools.length > 0 && res.status === 400) {
+      const firstErr = await res.text().catch(() => '');
+      if (/tool/i.test(firstErr)) {
+        res = await runChat(false);
+      } else {
+        clearTimeout(timeout);
+        throw new Error(`Ollama returned ${res.status}: ${firstErr || 'Unknown error'}`);
+      }
+    }
 
     clearTimeout(timeout);
 
@@ -82,10 +118,33 @@ export async function fetchOllama(
     }
 
     const data = await res.json();
+    const tc = data.message?.tool_calls?.[0];
+    if (tc?.function?.name) {
+      let args = tc.function.arguments || {};
+      if (typeof args === 'string') {
+        try { args = JSON.parse(args); } catch { args = { script: args }; }
+      }
+      return {
+        isToolCall: true,
+        toolName: tc.function.name,
+        toolArgs: args,
+      };
+    }
 
-    // Return in the same format as cloud providers
+    // Return in the exact same structured contract as cloud providers
+    const text = data.message?.content?.trim() || '';
+    if (!text) throw new Error('The local model returned an empty reply.');
+
+    if (
+      isPlanMode ||
+      (text.startsWith('{') &&
+        (text.includes('"newGoals"') || text.includes('"newTasks"') || text.includes('"newProjects"') || text.includes('"message"')))
+    ) {
+      return parseStructuredResponse(text, 'ollama');
+    }
+
     return {
-      message: data.message?.content?.trim() || '',
+      message: text,
     };
   } catch (err: any) {
     clearTimeout(timeout);

@@ -1,27 +1,56 @@
-export type CanvasTool = 
-  | 'pointer' 
-  | 'pen' 
-  | 'highlighter' 
-  | 'shape' 
-  | 'text' 
-  | 'eraser' 
+export type CanvasTool =
+  | 'pointer'
+  | 'select'
+  | 'pen'
+  | 'highlighter'
+  | 'shape'
+  | 'text'
+  | 'laser'
+  | 'eraser'
   | 'snip';
 
-export type ShapeType = 
-  | 'rectangle' 
-  | 'circle' 
-  | 'line' 
-  | 'arrow' 
-  | 'double_arrow' 
-  | 'triangle' 
-  | 'star' 
-  | 'diamond' 
+export type BoardBackdrop = 'transparent' | 'dim' | 'blackboard' | 'whiteboard';
+
+export type ShapeType =
+  | 'rectangle'
+  | 'rounded_rect'
+  | 'circle'
+  | 'line'
+  | 'dashed_line'
+  | 'arrow'
+  | 'double_arrow'
+  | 'curved_arrow'
+  | 'triangle'
+  | 'right_triangle'
+  | 'star'
+  | 'diamond'
+  | 'pentagon'
+  | 'hexagon'
+  | 'octagon'
   | 'cloud'
-  | 'speech_bubble';
+  | 'speech_bubble'
+  | 'database'
+  | 'cube'
+  | 'server'
+  | 'browser'
+  | 'phone'
+  | 'document'
+  | 'folder'
+  | 'shield'
+  | 'heart'
+  | 'bolt'
+  | 'check'
+  | 'cross'
+  | 'user'
+  | 'lock'
+  | 'bracket'
+  | 'custom';
 
 export interface Point {
   x: number;
   y: number;
+  /** Normalized stylus/pointer pressure (0..1) or velocity hint. */
+  p?: number;
 }
 
 export interface DrawingStroke {
@@ -31,6 +60,8 @@ export interface DrawingStroke {
   size: number;
   points: Point[];
   opacity?: number;
+  /** Enable tapered calligraphic ink via perfect-freehand (default true for new pen strokes). */
+  smoothInk?: boolean;
 }
 
 export interface ShapeElement {
@@ -41,6 +72,9 @@ export interface ShapeElement {
   startPoint: Point;
   endPoint: Point;
   fill?: boolean;
+  /** Validated normalized (0..100 viewBox) SVG path string for custom / typed shapes. */
+  customPath?: string;
+  shapeLabel?: string;
 }
 
 export interface TextElement {
@@ -50,6 +84,14 @@ export interface TextElement {
   text: string;
   color: string;
   fontSize: number;
+  /** High-contrast pill behind text so notes stay readable over any app window. */
+  backdrop?: 'pill' | 'none';
+  bold?: boolean;
+}
+
+export interface CustomShapePreset {
+  label: string;
+  path: string;
 }
 
 export interface CanvasHistoryItem {
@@ -60,9 +102,9 @@ export interface CanvasHistoryItem {
 
 export const PRESET_COLORS = [
   { name: 'Electric Cyan', value: '#06b6d4' },
+  { name: 'Ink Orange', value: '#ff5a1f' },
   { name: 'Neon Green', value: '#10b981' },
   { name: 'Highlighter Yellow', value: '#facc15' },
-  { name: 'Vibrant Orange', value: '#f97316' },
   { name: 'Crimson Red', value: '#ef4444' },
   { name: 'Cosmic Purple', value: '#a855f7' },
   { name: 'Pure White', value: '#ffffff' },
@@ -72,6 +114,6 @@ export const PRESET_COLORS = [
 export const STROKE_SIZES = [
   { label: 'Fine', value: 2 },
   { label: 'Medium', value: 5 },
-  { label: 'Thick', value: 12 },
-  { label: 'Bold', value: 24 },
+  { label: 'Thick', value: 10 },
+  { label: 'Bold', value: 18 },
 ];

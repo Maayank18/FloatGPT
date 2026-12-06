@@ -35,7 +35,12 @@ export function detectGlanceIntent(raw: string): GlanceIntent {
       lower
     ) || /\bexplain\b.+\b(one line|in (a )?line)\b/i.test(lower);
 
+  const projectBrief =
+    /\b(project|repo|repository|codebase|workspace)\b/.test(lower) &&
+    /\b(brief|summary|summarize|understand|explain|overview|describe|about|what is)\b/.test(lower);
+
   const folder =
+    projectBrief ||
     /\b(folder|folders|files|desktop|explorer|finder|what'?s (in|on) (this|the|my) (folder|directory|desktop)|things present|what is present|what'?s here|what'?s behind)\b/i.test(
       lower
     );
@@ -54,7 +59,7 @@ export function detectGlanceIntent(raw: string): GlanceIntent {
 export function buildGlancePromptBlock(packet: {
   foreground?: { app?: string; process?: string; title?: string; host?: string | null };
   openWindows?: string[];
-  folder?: { path?: string; items?: string[] } | null;
+  folder?: { path?: string; items?: string[]; projectBrief?: string } | null;
   redacted?: boolean;
   lookedAtSelf?: boolean;
   hasScreenshot?: boolean;
@@ -89,6 +94,9 @@ export function buildGlancePromptBlock(packet: {
     const items = (packet.folder.items || []).slice(0, 40).join(', ');
     lines.push(`Open folder: ${packet.folder.path}`);
     lines.push(`Items: ${items || '(empty)'}`);
+    if (packet.folder.projectBrief) {
+      lines.push(`\n[Open Project Metadata & README excerpt]:\n${packet.folder.projectBrief}`);
+    }
   }
   if (packet.redacted) {
     lines.push('Screenshot skipped: window title looked sensitive (password/bank/incognito).');

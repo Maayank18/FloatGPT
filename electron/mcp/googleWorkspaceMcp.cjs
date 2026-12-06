@@ -160,7 +160,7 @@ function createWorkspace({ app, shell, safeStorage }) {
     await rpc.call('initialize', {
       protocolVersion: '2024-11-05',
       capabilities: {},
-      clientInfo: { name: 'FloatGPT', version: '2.3.3' },
+      clientInfo: { name: 'FloatGPT', version: '2.3.4' },
     });
     child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
     touchIdle();

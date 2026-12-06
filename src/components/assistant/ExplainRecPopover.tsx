@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { useFloating, autoUpdate, offset, flip, shift, useClick, useDismiss, useRole, useInteractions, FloatingPortal } from '@floating-ui/react';
 import { ExplainabilityService, Explanation } from '../../lib/explainability';
 import { Recommendation, AppState } from '../../types';
-import { HelpCircle, Sparkles } from 'lucide-react';
+import { HelpCircle, Sparkles, X } from 'lucide-react';
 
 interface ExplainRecPopoverProps {
   recommendation: Recommendation;
@@ -11,19 +12,43 @@ interface ExplainRecPopoverProps {
 export const ExplainRecPopover: React.FC<ExplainRecPopoverProps> = ({ recommendation, state }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [explanation, setExplanation] = useState<Explanation | null>(null);
+  const [boundaryEl, setBoundaryEl] = useState<HTMLElement | null>(null);
 
-  const toggleOpen = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (!isOpen) {
-      setExplanation(ExplainabilityService.explainRecommendation(recommendation, state));
-    }
-    setIsOpen(!isOpen);
-  };
+  useEffect(() => {
+    setBoundaryEl(document.getElementById('floatgpt-panel'));
+  }, []);
+
+  const { refs, floatingStyles, context: floatingContext } = useFloating({
+    open: isOpen,
+    onOpenChange: (open) => {
+      setIsOpen(open);
+      if (open) {
+        setExplanation(ExplainabilityService.explainRecommendation(recommendation, state));
+      }
+    },
+    middleware: [
+      offset(6),
+      flip({ fallbackAxisSideDirection: 'end', padding: 8, boundary: boundaryEl || undefined }),
+      shift({ padding: 8, boundary: boundaryEl || undefined }),
+    ],
+    whileElementsMounted: autoUpdate,
+  });
+
+  const click = useClick(floatingContext);
+  const dismiss = useDismiss(floatingContext);
+  const role = useRole(floatingContext);
+  const { getReferenceProps, getFloatingProps } = useInteractions([click, dismiss, role]);
 
   return (
-    <div className="relative inline-block" onClick={e => e.stopPropagation()}>
-      <button 
-        onClick={toggleOpen}
+    <>
+      <button
+        ref={refs.setReference}
+        type="button"
+        {...getReferenceProps({
+          onClick(e) {
+            e.stopPropagation();
+          },
+        })}
         className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-medium uppercase tracking-wider text-text-muted hover:text-text-primary hover:bg-panel-hover transition-colors"
         title="Why this recommendation?"
       >
@@ -32,29 +57,49 @@ export const ExplainRecPopover: React.FC<ExplainRecPopoverProps> = ({ recommenda
       </button>
 
       {isOpen && explanation && (
-        <div className="absolute z-50 left-0 mt-2 w-64 bg-panel border border-card-border rounded-xl shadow-lg p-3 text-left">
-          <div className="flex items-center gap-2 mb-2 pb-2 border-b border-card-border">
-            <Sparkles className="w-3.5 h-3.5 text-accent" />
-            <span className="text-[10px] font-bold uppercase tracking-wider text-text-primary">Decision Reasoning</span>
+        <FloatingPortal>
+          <div
+            ref={refs.setFloating}
+            style={floatingStyles}
+            {...getFloatingProps({
+              onClick(e) {
+                e.stopPropagation();
+              },
+            })}
+            className="z-[10000] w-64 max-w-[90vw] bg-panel border border-card-border rounded-xl shadow-lg p-3 text-left"
+          >
+            <div className="flex items-center justify-between mb-2 pb-2 border-b border-card-border">
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-3.5 h-3.5 text-accent" />
+                <span className="text-[10px] font-bold uppercase tracking-wider text-text-primary">Decision Reasoning</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsOpen(false)}
+                className="text-text-muted hover:text-text-primary transition-colors"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <ul className="space-y-1.5 mb-3">
+              {explanation.reasons.map((reason, idx) => (
+                <li key={idx} className="text-xs text-text-secondary flex gap-1.5 leading-snug">
+                  <span className="text-text-muted mt-0.5">•</span>
+                  {reason}
+                </li>
+              ))}
+            </ul>
+
+            <div className="flex justify-between items-center bg-background/50 rounded p-1.5">
+              <span className="text-[9px] uppercase tracking-wider text-text-muted font-bold">Execution Confidence</span>
+              <span className={`text-[10px] font-mono font-bold ${(explanation.confidencePercent ?? 0) >= 80 ? 'text-accent' : (explanation.confidencePercent ?? 0) >= 50 ? 'text-warning' : 'text-danger'}`}>
+                {explanation.confidencePercent}%
+              </span>
+            </div>
           </div>
-          
-          <ul className="space-y-1.5 mb-3">
-            {explanation.reasons.map((reason, idx) => (
-              <li key={idx} className="text-xs text-text-secondary flex gap-1.5 leading-snug">
-                <span className="text-text-muted mt-0.5">•</span>
-                {reason}
-              </li>
-            ))}
-          </ul>
-          
-          <div className="flex justify-between items-center bg-background/50 rounded p-1.5">
-            <span className="text-[9px] uppercase tracking-wider text-text-muted font-bold">Execution Confidence</span>
-            <span className={`text-[10px] font-mono font-bold ${(explanation.confidencePercent ?? 0) >= 80 ? 'text-accent' : (explanation.confidencePercent ?? 0) >= 50 ? 'text-warning' : 'text-danger'}`}>
-              {explanation.confidencePercent}%
-            </span>
-          </div>
-        </div>
+        </FloatingPortal>
       )}
-    </div>
+    </>
   );
 };

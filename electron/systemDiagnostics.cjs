@@ -223,6 +223,75 @@ function desktopFoldersSnapshot() {
 }
 
 /**
+ * Counts and lists all folders, application shortcuts (.lnk/.url/.appref-ms/.exe/.app),
+ * and loose files across User Desktop and Public Desktop (Windows).
+ */
+function desktopItemsSnapshot() {
+  const home = os.homedir();
+  const candidates = process.platform === 'win32'
+    ? [
+        getDesktopPath(),
+        path.join(home, 'Desktop'),
+        path.join(process.env.PUBLIC || 'C:\\Users\\Public', 'Desktop'),
+      ]
+    : [getDesktopPath()];
+
+  const scannedPaths = [];
+  const seenDirs = new Set();
+  const folderSet = new Set();
+  const appSet = new Set();
+  const fileSet = new Set();
+  const appExts = new Set(['.lnk', '.url', '.appref-ms', '.exe', '.app']);
+
+  for (const dir of candidates) {
+    if (!dir) continue;
+    const normDir = path.resolve(dir).toLowerCase();
+    if (seenDirs.has(normDir)) continue;
+    try {
+      if (!fs.existsSync(dir)) continue;
+      const entries = fs.readdirSync(dir, { withFileTypes: true });
+      seenDirs.add(normDir);
+      scannedPaths.push(dir);
+      for (const e of entries) {
+        if (!e.name || e.name.startsWith('.') || e.name.startsWith('$') || /^desktop\.ini$/i.test(e.name)) continue;
+        const full = path.join(dir, e.name);
+        let isDir = e.isDirectory();
+        if (!isDir && e.isSymbolicLink()) {
+          try { isDir = fs.statSync(full).isDirectory(); } catch {}
+        }
+        if (isDir) {
+          folderSet.add(e.name);
+          continue;
+        }
+        const ext = path.extname(e.name).toLowerCase();
+        if (appExts.has(ext)) {
+          appSet.add(e.name.slice(0, e.name.length - ext.length));
+        } else {
+          fileSet.add(e.name);
+        }
+      }
+    } catch {}
+  }
+
+  const byAlpha = (a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' });
+  const folders = Array.from(folderSet).sort(byAlpha);
+  const apps = Array.from(appSet).sort(byAlpha);
+  const files = Array.from(fileSet).sort(byAlpha);
+
+  return {
+    ok: true,
+    paths: scannedPaths,
+    total: folders.length + apps.length + files.length,
+    folderCount: folders.length,
+    appCount: apps.length,
+    fileCount: files.length,
+    folders,
+    apps,
+    files,
+  };
+}
+
+/**
  * Discovers and audits all screen recordings across standard Windows/Mac capture folders.
  */
 function screenRecordingsSnapshot() {
@@ -295,6 +364,80 @@ function screenRecordingsSnapshot() {
     count
   }));
 
+  const recent = found.slice(0, 10).map((f) => ({
+    name: f.name,
+    folder: f.folder,
+    sizeMb: mb(f.sizeBytes),
+    date: f.mtime ? new Date(f.mtime).toLocaleDateString() : ''
+  }));
+
+  return {
+    ok: true,
+    count: found.length,
+    totalBytes,
+    totalMb: mb(totalBytes),
+    totalGb: Math.round((totalBytes / (1024 ** 3)) * 100) / 100,
+    locations,
+    recent
+  };
+}
+
+/**
+ * Discovers and counts screenshots across Screenshots folders and capture-named Desktop images.
+ */
+function screenshotsSnapshot() {
+  const home = os.homedir();
+  const imageExts = new Set(['.png', '.jpg', '.jpeg', '.webp', '.bmp']);
+
+  const candidateDirs = [
+    path.join(home, 'Pictures', 'Screenshots'),
+    path.join(home, 'OneDrive', 'Pictures', 'Screenshots'),
+    path.join(home, 'Desktop'),
+    path.join(home, 'OneDrive', 'Desktop'),
+    path.join(home, 'Downloads'),
+  ];
+
+  const found = [];
+  const seenPaths = new Set();
+  const locationCounts = new Map();
+
+  for (const dir of candidateDirs) {
+    if (!fs.existsSync(dir)) continue;
+    try {
+      const files = fs.readdirSync(dir, { withFileTypes: true });
+      const inScreenshotsFolder = /screenshots$/i.test(dir);
+      for (const f of files) {
+        if (!f.isFile()) continue;
+        const ext = path.extname(f.name).toLowerCase();
+        if (!imageExts.has(ext)) continue;
+
+        if (!inScreenshotsFolder && !/screenshot|screen[\s_-]*shot|snip|capture|\bss\b/i.test(f.name)) {
+          continue;
+        }
+
+        const fullPath = path.join(dir, f.name);
+        if (seenPaths.has(fullPath.toLowerCase())) continue;
+        seenPaths.add(fullPath.toLowerCase());
+
+        try {
+          const stat = fs.statSync(fullPath);
+          const dirRelative = path.relative(home, dir) || path.basename(dir);
+          found.push({
+            name: f.name,
+            path: fullPath,
+            folder: dirRelative,
+            sizeBytes: stat.size,
+            mtime: stat.mtime
+          });
+          locationCounts.set(dirRelative, (locationCounts.get(dirRelative) || 0) + 1);
+        } catch {}
+      }
+    } catch {}
+  }
+
+  found.sort((a, b) => b.mtime - a.mtime);
+  const totalBytes = found.reduce((acc, f) => acc + f.sizeBytes, 0);
+  const locations = Array.from(locationCounts.entries()).map(([dir, count]) => ({ dir, count }));
   const recent = found.slice(0, 10).map((f) => ({
     name: f.name,
     folder: f.folder,
@@ -705,12 +848,43 @@ async function snapshot(kind, options) {
       };
     }
 
+    if (k === 'desktop_items') {
+      const items = desktopItemsSnapshot();
+      return {
+        ok: items.ok !== false,
+        desktopItems: items,
+      };
+    }
+
     if (k === 'screen_recordings' || k === 'recordings') {
       const recordings = screenRecordingsSnapshot();
       return {
         ok: recordings.ok !== false,
         error: recordings.error,
         screenRecordings: recordings
+      };
+    }
+
+    if (k === 'screenshots') {
+      const shots = screenshotsSnapshot();
+      return {
+        ok: shots.ok !== false,
+        error: shots.error,
+        screenshots: shots
+      };
+    }
+
+    if (k === 'folders_and_screenshots') {
+      const folders = desktopFoldersSnapshot();
+      const shots = screenshotsSnapshot();
+      return {
+        ok: true,
+        desktopFolders: {
+          path: folders.path,
+          count: folders.count,
+          folders: folders.folders || []
+        },
+        screenshots: shots
       };
     }
 
@@ -836,7 +1010,9 @@ module.exports = {
   cpuSnapshot,
   batterySnapshot,
   desktopFoldersSnapshot,
+  desktopItemsSnapshot,
   screenRecordingsSnapshot,
+  screenshotsSnapshot,
   topProcessesSnapshot,
   openTaskManager,
   portDoctor,

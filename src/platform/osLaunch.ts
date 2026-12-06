@@ -183,9 +183,11 @@ function resolveAppMention(target: string): { appName: string; label: string } |
   return null;
 }
 
-function parseCreateFile(lower: string): LocalOsIntent | null {
-  const wantsFile = /\b(file|txt|text file|notepad file)\b/.test(lower);
+function parseCreateFile(lower: string, raw = ''): LocalOsIntent | null {
+  const rawLower = String(raw || '').trim().toLowerCase();
+  const wantsFile = /\b(file|txt|text file|notepad file)\b/.test(lower) || /\b[a-z0-9._-]+\.(?:txt|md|csv|json|log)\b/i.test(rawLower);
   const wantsCreate = /\b(create|creating|make|making|banao|bana\s*do|bana|likh\s*do|write|new)\b/.test(lower);
+  if (/\b(rename|delete|remove|move|append)\b/.test(lower)) return null;
   const onDesktop = /\b(desktop|deskop|deskto)\b/.test(lower) || /\bdesktop\s*(pe|par|per)\b/.test(lower);
   const onDocs = /\bdocuments?\b/.test(lower);
   if (!wantsFile || !wantsCreate) return null;
@@ -196,18 +198,23 @@ function parseCreateFile(lower: string): LocalOsIntent | null {
   }
 
   let name = 'FloatGPT-note.txt';
-  const named = lower.match(/\b(?:named|called|naam(?:\s+se)?|filename)\s+["']?([a-z0-9][a-z0-9._-]{0,79})["']?/i);
+  const named = rawLower.match(/\b(?:named|called|naam(?:\s+se)?|filename)\s+["']?([a-z0-9][a-z0-9._-]{0,79})["']?/i);
   if (named) {
     name = named[1].trim();
     if (!/\.[a-z0-9]{1,5}$/i.test(name)) name += '.txt';
-  } else if (/\.txt\b/.test(lower)) {
-    const m = lower.match(/\b([a-z0-9._-]{1,60}\.txt)\b/i);
-    if (m) name = m[1];
+  } else {
+    const extMatch = rawLower.match(/\b([a-z0-9._-]{1,60}\.(?:txt|md|csv|json|log))\b/i);
+    if (extMatch) name = extMatch[1];
   }
 
   let content = `Created by FloatGPT on ${new Date().toLocaleString()}\n`;
-  const saying = lower.match(/\b(?:saying|with text|content|likh)\s+["']?(.{1,400}?)["']?\s*$/i);
-  if (saying) content = saying[1].trim() + '\n';
+  const source = raw.trim() || lower;
+  const writeQuoted = source.match(/\b(?:write|saying|with text|with content|content|likh)\s+["']([^"']{1,400})["']\s+(?:in|into|to)\b/i);
+  const writeBare = source.match(/\bwrite\s+(.{1,400}?)\s+(?:in|into|to)\s+(?:file\s+)?[a-z0-9._-]+\.(?:txt|md|csv|json|log)\b/i);
+  const saying = source.match(/\b(?:saying|with text|with content|content|likh)\s+["']?(.{1,400}?)["']?\s*$/i);
+  if (writeQuoted) content = writeQuoted[1].trim() + '\n';
+  else if (writeBare) content = writeBare[1].trim() + '\n';
+  else if (saying) content = saying[1].trim() + '\n';
 
   return {
     kind: 'create_file',
@@ -314,15 +321,48 @@ function parseCloseThenOpen(lower: string): LocalOsIntent | null {
   return { kind: 'close_then_open', url: opened.url, label: opened.label };
 }
 
+const CLOSE_WINDOW_APP_TITLES: Record<string, string> = {
+  notepad: 'Notepad',
+  calculator: 'Calculator',
+  calc: 'Calculator',
+  paint: 'Paint',
+  'vs code': 'Visual Studio Code',
+  vscode: 'Visual Studio Code',
+  'visual studio code': 'Visual Studio Code',
+  chrome: 'Google Chrome',
+  'google chrome': 'Google Chrome',
+  edge: 'Edge',
+  'microsoft edge': 'Edge',
+  terminal: 'Terminal',
+  'windows terminal': 'Terminal',
+  explorer: 'File Explorer',
+  'file explorer': 'File Explorer',
+  spotify: 'Spotify',
+  discord: 'Discord',
+  slack: 'Slack',
+  word: 'Word',
+  excel: 'Excel',
+  powerpoint: 'PowerPoint',
+  outlook: 'Outlook',
+};
+
 function parseCloseWindow(lower: string): LocalOsIntent | null {
   if (!/^(close|band|bandkaro)\b/.test(lower)) return null;
-  if (/\b(tab|tabs|page|wikipedia|wiki|browser|file|files|folder|folders|delete|remove)\b/.test(lower)) return null;
+  if (/\b(floatgpt|orb|assistant|tab|tabs|page|wikipedia|wiki|browser|file|files|folder|folders|delete|remove)\b/.test(lower)) return null;
   if (/\bsettings?\b/.test(lower)) return { kind: 'close_window', label: 'Settings' };
   const named = lower.match(/^(?:close|band|bandkaro)\s+(?:the\s+)?(.+?)\s+window$/);
-  if (!named) return null;
-  const label = named[1].replace(/\b(the|my|this|current)\b/g, ' ').replace(/\s+/g, ' ').trim();
-  if (!label || label.length > 40) return null;
-  return { kind: 'close_window', label };
+  if (named) {
+    const label = named[1].replace(/\b(the|my|this|current)\b/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!label || label.length > 40) return null;
+    return { kind: 'close_window', label };
+  }
+  const appMatch = lower.match(/^(?:close|band|bandkaro)\s+(?:the\s+|my\s+)?(.+?)(?:\s+app|\s+application)?$/);
+  if (appMatch) {
+    const clean = appMatch[1].trim();
+    const mapped = CLOSE_WINDOW_APP_TITLES[clean];
+    if (mapped) return { kind: 'close_window', label: mapped };
+  }
+  return null;
 }
 
 function parseCloseTab(lower: string): LocalOsIntent | null {
@@ -359,7 +399,7 @@ export function detectLocalOsIntent(raw: string): LocalOsIntent | null {
   const site = parseOpenSite(lower);
   if (site) return site;
 
-  const created = parseCreateFile(lower);
+  const created = parseCreateFile(lower, raw);
   if (created) return created;
 
   const typed = parseTypeText(lower);

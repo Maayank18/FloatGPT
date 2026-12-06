@@ -134,7 +134,16 @@ export async function tryWorkspaceRoute(rawPrompt: string): Promise<FastRouteRes
   } catch {
     enabled = false;
   }
-  if (!enabled || !bridge?.executeWorkspaceTool) return { handled: false };
+  if (!enabled || !bridge?.executeWorkspaceTool) {
+    if (/^\/(gmail|drive|docs|workspace)\b/i.test(cleanedPrompt)) {
+      return {
+        handled: true,
+        message: 'Google Workspace is turned off. Enable it in Settings → MCP to use `/gmail`, `/drive`, `/docs`, and `/workspace`.',
+        actionExecuted: 'workspace:disabled',
+      };
+    }
+    return { handled: false };
+  }
   if ('help' in workspace) {
     return { handled: true, message: workspaceHelp(), actionExecuted: 'workspace:help' };
   }
@@ -191,6 +200,88 @@ export async function tryFastRoute(rawPrompt: string, state: AppState): Promise<
       handled: true,
       message: '⏹️ Stopped and returned to idle.',
       actionExecuted: 'exit_and_stop'
+    };
+  }
+
+  // ─── 0b. Explicit /note & /pdf (/doc) Local Slash Commands (before OS/Fact/Media routing) ────
+  if (/^(?:\/notes?\b|take a note:|save note:)/i.test(lower)) {
+    const rawBody = rawPrompt.replace(/^(?:\/notes?\b|take a note:|save note:)\s*/i, '').trim();
+    const typeMatch = rawBody.match(/^(study|meeting|quick|research)\b\s*([\s\S]*)$/i);
+    const noteType = typeMatch ? (typeMatch[1].toLowerCase() === 'study' ? 'study' : typeMatch[1].toLowerCase() === 'meeting' ? 'meeting' : 'quick') : 'quick';
+    const noteText = (typeMatch ? typeMatch[2] : rawBody).trim();
+    if (!noteText) {
+      return {
+        handled: true,
+        message: 'Add the text you want to save after `/note`.\n\nExample: `/note review API contract tomorrow`',
+        actionExecuted: 'create_note_help'
+      };
+    }
+
+    const { NoteService } = await import('../services/notes/noteService');
+    const { ArtifactManager } = await import('../services/artifacts/artifactManager');
+
+    const note = NoteService.createNoteFromText('FloatGPT Note', noteText, noteType);
+    const md = NoteService.formatToMarkdown(note);
+    const artifact = ArtifactManager.registerArtifact(
+      `Note_${new Date().toISOString().slice(0, 10)}.md`,
+      'note',
+      md,
+      { source: 'fast_router', generator: 'note_service', deterministic: true }
+    );
+
+    return {
+      handled: true,
+      message: `📝 **Smart Note Created (${note.noteType.toUpperCase()})**\n\n${md}\n\n*Artifact saved locally as \`${artifact.name}\` (ID: \`${artifact.artifactId}\`)*`,
+      actionExecuted: `create_note:${artifact.artifactId}`
+    };
+  }
+
+  if (/^(?:\/(?:pdf|doc)\b|make a pdf:|create pdf:)/i.test(lower)) {
+    const { PdfEngine } = await import('../services/document/pdfEngine');
+    const { ArtifactManager } = await import('../services/artifacts/artifactManager');
+    const { blocksFromDraft, draftPdf, isPdfTopic, pdfBody, pdfTopic, titleFromTopic } = await import('../services/document/pdfBrief');
+
+    const body = pdfBody(rawPrompt);
+    if (!body) {
+      return {
+        handled: true,
+        message: 'Add content or a topic after `/pdf`.\n\nExample: `/pdf create a brief on Cloud Computing`',
+        actionExecuted: 'create_pdf_help'
+      };
+    }
+    let draft = body;
+    let title = 'FloatGPT Document';
+    if (isPdfTopic(body)) {
+      const topic = pdfTopic(body);
+      title = titleFromTopic(topic);
+      try {
+        draft = await draftPdf(topic, state);
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : 'The document could not be written.';
+        return {
+          handled: true,
+          message: `The PDF was not created. ${reason}`,
+          actionExecuted: 'create_pdf_failed'
+        };
+      }
+    }
+
+    const shaped = blocksFromDraft(draft, title);
+    const pdfBlob = PdfEngine.createPdf({ title: shaped.title }, shaped.blocks);
+    const safeName = shaped.title.replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 48) || 'FloatGPT_Document';
+    const artifact = ArtifactManager.registerArtifact(
+      `${safeName}_${Date.now()}.pdf`,
+      'pdf',
+      pdfBlob,
+      { source: 'fast_router', generator: 'pdf_engine', deterministic: !isPdfTopic(body) }
+    );
+
+    ArtifactManager.triggerDownload(artifact);
+
+    return {
+      handled: true,
+      message: `📄 **PDF Created & Downloaded Successfully**\n\n- **Title:** ${shaped.title}\n- **File:** \`${artifact.name}\`\n- **Size:** ${(artifact.size / 1024).toFixed(1)} KB\n\n*The file is downloading.*`,
+      actionExecuted: `create_pdf:${artifact.artifactId}`
     };
   }
 
@@ -370,18 +461,34 @@ export async function tryFastRoute(rawPrompt: string, state: AppState): Promise<
 
           const { generateAIResponse } = await import('./orchestrator');
 
-          // Select vision-capable provider / model automatically to guarantee multimodal processing
+          // Select vision-capable provider / model while respecting user-chosen Ollama or cloud API keys
           const overrideCfg: any = { skipHistory: true };
-          if (state?.settings?.aiConfig?.apiKeys?.google) {
+          const selectedProv = state?.settings?.aiConfig?.selectedProvider;
+          const userKeys = state?.settings?.aiConfig?.apiKeys;
+          const selectedModels = state?.settings?.aiConfig?.selectedModels as Record<string, string> | undefined;
+          if (selectedProv === 'ollama') {
+            overrideCfg.providerId = 'ollama';
+            overrideCfg.model = selectedModels?.ollama || 'qwen3.5:4b';
+          } else if (selectedProv === 'google' && userKeys?.google?.trim()) {
             overrideCfg.providerId = 'google';
-            overrideCfg.model = 'gemini-2.5-flash';
-          } else if (state?.settings?.aiConfig?.apiKeys?.openai) {
+            overrideCfg.model = selectedModels?.google || 'gemini-2.5-flash';
+          } else if (selectedProv === 'openai' && userKeys?.openai?.trim()) {
             overrideCfg.providerId = 'openai';
-            overrideCfg.model = 'gpt-4o-mini';
+            overrideCfg.model = selectedModels?.openai || 'gpt-4o-mini';
+          } else if (selectedProv === 'anthropic' && userKeys?.anthropic?.trim()) {
+            overrideCfg.providerId = 'anthropic';
+            overrideCfg.model = selectedModels?.anthropic || 'claude-3-7-sonnet-20250219';
+          } else if (userKeys?.google?.trim()) {
+            overrideCfg.providerId = 'google';
+            overrideCfg.model = selectedModels?.google || 'gemini-2.5-flash';
+          } else if (userKeys?.openai?.trim()) {
+            overrideCfg.providerId = 'openai';
+            overrideCfg.model = selectedModels?.openai || 'gpt-4o-mini';
+          } else if (userKeys?.anthropic?.trim()) {
+            overrideCfg.providerId = 'anthropic';
+            overrideCfg.model = selectedModels?.anthropic || 'claude-3-7-sonnet-20250219';
           } else {
-            // Groq fallback uses high-capacity reasoning model with OCR extracted screen text
-            overrideCfg.providerId = 'groq';
-            overrideCfg.model = 'openai/gpt-oss-120b';
+            // Leave provider unset so orchestrator picks active key pool or Ollama cleanly
           }
 
           try {
@@ -605,76 +712,7 @@ export async function tryFastRoute(rawPrompt: string, state: AppState): Promise<
     }
   }
 
-  // ─── 5. Smart Note Fast-Path ────────────────────────────────
-  if (lower.startsWith('/note') || lower.startsWith('take a note:') || lower.startsWith('save note:')) {
-    const noteText = rawPrompt.replace(/^\/(note(\s+(study|meeting|quick|research))?|take a note:|save note:)\s*/i, '').trim() || 'Quick note created from FloatGPT.';
-    const noteType = lower.includes('study') ? 'study' : lower.includes('meeting') ? 'meeting' : 'quick';
-    
-    const { NoteService } = await import('../services/notes/noteService');
-    const { ArtifactManager } = await import('../services/artifacts/artifactManager');
-    
-    const note = NoteService.createNoteFromText('FloatGPT Note', noteText, noteType);
-    const md = NoteService.formatToMarkdown(note);
-    const artifact = ArtifactManager.registerArtifact(
-      `Note_${new Date().toISOString().slice(0, 10)}.md`,
-      'note',
-      md,
-      { source: 'fast_router', generator: 'note_service', deterministic: true }
-    );
-
-    return {
-      handled: true,
-      message: `📝 **Smart Note Created (${note.noteType.toUpperCase()})**\n\n${md}\n\n*Artifact saved locally as \`${artifact.name}\` (ID: \`${artifact.artifactId}\`)*`,
-      actionExecuted: `create_note:${artifact.artifactId}`
-    };
-  }
-
-  // ─── 6. PDF Generation Fast-Path ────────────────────────────
-  if (lower.startsWith('/pdf') || lower.startsWith('make a pdf:') || lower.startsWith('create pdf:')) {
-    const { PdfEngine } = await import('../services/document/pdfEngine');
-    const { ArtifactManager } = await import('../services/artifacts/artifactManager');
-    const { blocksFromDraft, draftPdf, isPdfTopic, pdfBody, pdfTopic, titleFromTopic } = await import('../services/document/pdfBrief');
-
-    const body = pdfBody(rawPrompt);
-    let draft = body;
-    let title = 'FloatGPT Document';
-    if (!body) {
-      draft = 'Document created with FloatGPT.';
-    } else if (isPdfTopic(body)) {
-      const topic = pdfTopic(body);
-      title = titleFromTopic(topic);
-      try {
-        draft = await draftPdf(topic, state);
-      } catch (err) {
-        const reason = err instanceof Error ? err.message : 'The document could not be written.';
-        return {
-          handled: true,
-          message: `The PDF was not created. ${reason}`,
-          actionExecuted: 'create_pdf_failed'
-        };
-      }
-    }
-
-    const shaped = blocksFromDraft(draft, title);
-    const pdfBlob = PdfEngine.createPdf({ title: shaped.title }, shaped.blocks);
-    const safeName = shaped.title.replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 48) || 'FloatGPT_Document';
-    const artifact = ArtifactManager.registerArtifact(
-      `${safeName}_${Date.now()}.pdf`,
-      'pdf',
-      pdfBlob,
-      { source: 'fast_router', generator: 'pdf_engine', deterministic: !isPdfTopic(body) }
-    );
-
-    ArtifactManager.triggerDownload(artifact);
-
-    return {
-      handled: true,
-      message: `📄 **PDF Created & Downloaded Successfully**\n\n- **Title:** ${shaped.title}\n- **File:** \`${artifact.name}\`\n- **Size:** ${(artifact.size / 1024).toFixed(1)} KB\n\n*The file is downloading.*`,
-      actionExecuted: `create_pdf:${artifact.artifactId}`
-    };
-  }
-
-  // ─── 7. FloatGPT Orb & Panel Control ─────────────────────────
+  // ─── 5. FloatGPT Orb & Panel Control ─────────────────────────
   if (/^(hide orb|dismiss orb|close orb|hide assistant|minimize orb)$/i.test(lower)) {
     if (typeof window !== 'undefined' && (window as any).electronAPI?.window?.hide) {
       (window as any).electronAPI.window.hide();

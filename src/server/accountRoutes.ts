@@ -8,7 +8,7 @@ import { firebaseConfig } from '../lib/firebase';
 const USERS = 'users';
 const PROFILES = 'profiles';
 const TOKEN_SECONDS = 60 * 60 * 24 * 30;
-const DROPPED_FIELDS = ['messages', 'playgroundMessages', 'history', 'pastSessions', 'knowledge'];
+const DROPPED_FIELDS = ['knowledge'];
 
 type AccountToken = { sub: string; email: string };
 
@@ -106,11 +106,48 @@ function mergeById(existing: unknown, incoming: unknown): unknown[] {
   return [...map.values()];
 }
 
+function mergeSessions(existing: unknown, incoming: unknown): unknown[] {
+  const map = new Map<string, Record<string, unknown>>();
+  const take = (list: unknown) => {
+    if (!Array.isArray(list)) return;
+    for (const item of list) {
+      if (!item || typeof item !== 'object') continue;
+      const row = item as Record<string, unknown>;
+      const id = String(row.id || '');
+      if (!id) continue;
+      const prev = map.get(id);
+      if (!prev) {
+        map.set(id, { ...row });
+        continue;
+      }
+      const prevMsgs = Array.isArray(prev.messages) ? prev.messages : [];
+      const rowMsgs = Array.isArray(row.messages) ? row.messages : [];
+      map.set(id, {
+        ...prev,
+        ...row,
+        messages: rowMsgs.length >= prevMsgs.length ? rowMsgs : prevMsgs,
+      });
+    }
+  };
+  take(existing);
+  take(incoming);
+  return [...map.values()]
+    .sort((a, b) => (Number(b.date) || 0) - (Number(a.date) || 0))
+    .slice(0, 50);
+}
+
 function mergeProfiles(existing: Record<string, unknown> | undefined, incoming: Record<string, unknown>): Record<string, unknown> {
   const merged: Record<string, unknown> = { ...(existing || {}), ...incoming };
   for (const field of SHARED_LISTS) {
     merged[field] = mergeById(existing?.[field], incoming[field]);
   }
+  merged.pastSessions = mergeSessions(existing?.pastSessions, incoming.pastSessions);
+  const inMsgs = Array.isArray(incoming.messages) ? incoming.messages : [];
+  const exMsgs = Array.isArray(existing?.messages) ? existing.messages : [];
+  merged.messages = inMsgs.length > 0 ? inMsgs : exMsgs;
+  const inPlay = Array.isArray(incoming.playgroundMessages) ? incoming.playgroundMessages : [];
+  const exPlay = Array.isArray(existing?.playgroundMessages) ? existing.playgroundMessages : [];
+  merged.playgroundMessages = inPlay.length > 0 ? inPlay : exPlay;
   return stripProfile(merged);
 }
 

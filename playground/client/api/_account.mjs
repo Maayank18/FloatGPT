@@ -6,7 +6,7 @@ import jwt from 'jsonwebtoken';
 const USERS = 'users';
 const PROFILES = 'profiles';
 const TOKEN_SECONDS = 60 * 60 * 24 * 30;
-const DROPPED_FIELDS = ['messages', 'playgroundMessages', 'history', 'pastSessions', 'knowledge'];
+const DROPPED_FIELDS = ['knowledge'];
 const SHARED_LISTS = ['goals', 'projects', 'tasks', 'risks', 'resources', 'recommendations', 'notifications'];
 
 function mongoUri() {
@@ -109,11 +109,47 @@ function mergeById(existing, incoming) {
   return [...map.values()];
 }
 
+function mergeSessions(existing, incoming) {
+  const map = new Map();
+  const take = (list) => {
+    if (!Array.isArray(list)) return;
+    for (const item of list) {
+      if (!item || typeof item !== 'object') continue;
+      const id = String(item.id || '');
+      if (!id) continue;
+      const prev = map.get(id);
+      if (!prev) {
+        map.set(id, { ...item });
+        continue;
+      }
+      const prevMsgs = Array.isArray(prev.messages) ? prev.messages : [];
+      const rowMsgs = Array.isArray(item.messages) ? item.messages : [];
+      map.set(id, {
+        ...prev,
+        ...item,
+        messages: rowMsgs.length >= prevMsgs.length ? rowMsgs : prevMsgs,
+      });
+    }
+  };
+  take(existing);
+  take(incoming);
+  return [...map.values()]
+    .sort((a, b) => (Number(b.date) || 0) - (Number(a.date) || 0))
+    .slice(0, 50);
+}
+
 function mergeProfiles(existing, incoming) {
   const merged = { ...(existing || {}), ...incoming };
   for (const field of SHARED_LISTS) {
     merged[field] = mergeById(existing?.[field], incoming[field]);
   }
+  merged.pastSessions = mergeSessions(existing?.pastSessions, incoming.pastSessions);
+  const inMsgs = Array.isArray(incoming.messages) ? incoming.messages : [];
+  const exMsgs = Array.isArray(existing?.messages) ? existing.messages : [];
+  merged.messages = inMsgs.length > 0 ? inMsgs : exMsgs;
+  const inPlay = Array.isArray(incoming.playgroundMessages) ? incoming.playgroundMessages : [];
+  const exPlay = Array.isArray(existing?.playgroundMessages) ? existing.playgroundMessages : [];
+  merged.playgroundMessages = inPlay.length > 0 ? inPlay : exPlay;
   return stripProfile(merged);
 }
 

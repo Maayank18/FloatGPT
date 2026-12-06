@@ -30,18 +30,26 @@ export interface MarkExplanation {
 }
 
 /** Read symbols off a small picture. The lesson itself is written from those words. */
-export async function transcribeMark(image: string, source: 'ink' | 'region'): Promise<string> {
+export async function transcribeMark(image: string, source: 'ink' | 'region', state?: AppState): Promise<string> {
   if (!image) return '';
   const prompt = source === 'ink'
     ? 'Handwriting on a blank page. Reply with only the symbols and words.'
     : 'Reply with only the words in the picture.';
+  const system = 'Read the picture. Reply with only what is written.';
+  const visionCloud = state ? resolveVisionCloudWriter(state) : null;
+  if (visionCloud) {
+    const written = await writeWithCloud(visionCloud, system, prompt, [{ name: 'mark.png', mimeType: 'image/png', data: image }], 64);
+    if (written) return plainReading(written);
+  }
+  const ollamaModel = state?.settings?.aiConfig?.selectedModels?.ollama || LOCAL_MODEL_ID;
   try {
     const text = await askLocal(
-      'Read the picture. Reply with only what is written.',
+      system,
       prompt,
       image,
       24,
       22000,
+      ollamaModel,
     );
     return plainReading(text);
   } catch (err) {
@@ -87,12 +95,19 @@ export async function explainMark(
   const system = `${lessonInstruction(kind)}\n\n${languageRule(clean || 'Explain this mark')}`;
   const prompt = lessonPrompt(kind, clean, '', underlined);
 
+  const ollamaModel = state.settings?.aiConfig?.selectedModels?.ollama || LOCAL_MODEL_ID;
+  const visionCloud = resolveVisionCloudWriter(state);
+
   if (hasReadableText(clean)) {
-    if (cloud) {
+    if (underlined && image && visionCloud) {
+      const written = await writeWithCloud(visionCloud, system, prompt, [{ name: 'mark.png', mimeType: 'image/png', data: image }]);
+      if (written) return { kind, lesson: parseLesson(sanitizeConfidentialOutput(written)) };
+    }
+    if (cloud && (!underlined || !image)) {
       const written = await writeWithCloud(cloud, system, prompt);
       if (written) return { kind, lesson: parseLesson(sanitizeConfidentialOutput(written)) };
     }
-    const written = await askLocal(system, prompt, underlined && image ? image : null, 650);
+    const written = await askLocal(system, prompt, underlined && image ? image : null, 650, undefined, ollamaModel);
     return { kind, lesson: parseLesson(sanitizeConfidentialOutput(written)) };
   }
 
@@ -102,7 +117,16 @@ export async function explainMark(
     : underlined
       ? 'The user underlined a sentence or phrase in orange. Read the underlined text carefully using the surrounding context, explain it clearly, and include an [ARCH] or [GRAPH] visual if helpful.'
       : 'The image is only what sits inside the boundary. Write the lesson about that, and nothing that was outside the shape.';
-  const written = await askLocal(`${lessonInstruction(source === 'ink' ? 'math' : kind)}\n\n${languageRule(clean || 'Explain this mark')}`, look, image, 600);
+  const lookSystem = `${lessonInstruction(source === 'ink' ? 'math' : kind)}\n\n${languageRule(clean || 'Explain this mark')}`;
+  if (visionCloud) {
+    const written = await writeWithCloud(visionCloud, lookSystem, look, [{ name: 'mark.png', mimeType: 'image/png', data: image }]);
+    if (written) {
+      const lesson = parseLesson(sanitizeConfidentialOutput(written));
+      const seen = markKind(`${clean}\n${lesson.answer}`);
+      return { kind: kind === 'picture' && seen !== 'picture' ? seen : kind, lesson };
+    }
+  }
+  const written = await askLocal(lookSystem, look, image, 600, undefined, ollamaModel);
   const lesson = parseLesson(sanitizeConfidentialOutput(written));
   const seen = markKind(`${clean}\n${lesson.answer}`);
   return { kind: kind === 'picture' && seen !== 'picture' ? seen : kind, lesson };
@@ -112,6 +136,8 @@ async function writeWithCloud(
   cloud: { providerId: string; apiKey: string; fallbackKeys: string[]; model: string },
   system: string,
   prompt: string,
+  attachments?: Array<{ name: string; mimeType: string; data: string }>,
+  maxTokens = 1100,
 ): Promise<string> {
   const provider = getProvider(cloud.providerId);
   if (!provider) return '';
@@ -126,8 +152,9 @@ async function writeWithCloud(
       history: [],
       prompt,
       temperature: 0.3,
-      maxTokens: 1100,
+      maxTokens,
       isPlanMode: false,
+      ...(attachments?.length ? { attachments } : {}),
     },
     1,
   );
@@ -144,8 +171,9 @@ async function askLocal(
   image: string | null,
   maxTokens: number,
   timeoutMs = image ? 45_000 : 40_000,
+  modelId: string = LOCAL_MODEL_ID,
 ): Promise<string> {
-  const ready = await inspectLocalModel(LOCAL_MODEL_ID);
+  const ready = await inspectLocalModel(modelId);
   if (!ready.ok) throw new Error(ready.message);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
@@ -156,7 +184,7 @@ async function askLocal(
       headers: { 'Content-Type': 'application/json' },
       signal: controller.signal,
       body: JSON.stringify({
-        model: LOCAL_MODEL_ID,
+        model: modelId,
         messages: [
           { role: 'system', content: system },
           { role: 'user', content: prompt, ...(images.length ? { images } : {}) },
@@ -189,6 +217,35 @@ async function askLocal(
   } finally {
     clearTimeout(timeout);
   }
+}
+
+function resolveVisionCloudWriter(
+  state: AppState,
+): { providerId: string; apiKey: string; fallbackKeys: string[]; model: string } | null {
+  const selected = state.settings?.aiConfig?.selectedProvider || 'groq';
+  if (selected === 'ollama') return null;
+  const keys = state.settings?.aiConfig?.apiKeys || ({} as Record<string, string>);
+  const models = (state.settings?.aiConfig?.selectedModels || {}) as Record<string, string>;
+  const order = [selected, 'google', 'openai', 'anthropic'].filter(
+    (p, idx, arr) => ['google', 'openai', 'anthropic'].includes(p) && arr.indexOf(p) === idx
+  );
+  const visionDefaults: Record<string, string> = {
+    google: 'gemini-2.5-flash',
+    openai: 'gpt-4o',
+    anthropic: 'claude-3-7-sonnet-20250219',
+  };
+  for (const pid of order) {
+    const pool = getAvailableProviderPool(pid, { apiKeys: keys });
+    if (pool.providerId === pid && pool.primaryKey && pool.primaryKey !== 'local') {
+      return {
+        providerId: pid,
+        apiKey: pool.primaryKey,
+        fallbackKeys: pool.fallbackKeys || [],
+        model: models[pid] || visionDefaults[pid],
+      };
+    }
+  }
+  return null;
 }
 
 function cloudWriter(

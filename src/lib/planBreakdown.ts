@@ -25,22 +25,84 @@ function pretty(text: string): string {
     .join(' ');
 }
 
+const WEEKDAYS: Record<string, number> = {
+  sunday: 0, sun: 0, monday: 1, mon: 1, tuesday: 2, tue: 2, tues: 2,
+  wednesday: 3, wed: 3, thursday: 4, thu: 4, thurs: 4, friday: 5, fri: 5, saturday: 6, sat: 6,
+};
+
+function applyClock(when: Date, text: string, defaultTonight = false): void {
+  const clock = text.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i);
+  if (clock) {
+    let hours = Number(clock[1]);
+    const minutes = clock[2] ? Number(clock[2]) : 0;
+    const ap = clock[3].toLowerCase();
+    if (ap === 'pm' && hours < 12) hours += 12;
+    if (ap === 'am' && hours === 12) hours = 0;
+    when.setHours(hours, minutes, 0, 0);
+    return;
+  }
+  if (defaultTonight) {
+    when.setHours(21, 0, 0, 0);
+    return;
+  }
+  when.setHours(23, 59, 0, 0);
+}
+
 function dateIn(text: string, now: Date): { at: number; label: string } | null {
   const match = text.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s+(january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|sept|sep|october|oct|november|nov|december|dec)(?:\s+(\d{4}))?\b/i)
     || text.match(/\b(january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|sept|sep|october|oct|november|nov|december|dec)\s+(\d{1,2})(?:st|nd|rd|th)?(?:\s+(\d{4}))?\b/i);
-  if (!match) return null;
-  const monthFirst = Number.isNaN(Number(match[1]));
-  const day = Number(monthFirst ? match[2] : match[1]);
-  const monthName = (monthFirst ? match[1] : match[2]).toLowerCase();
-  const year = match[3] ? Number(match[3]) : undefined;
-  const month = MONTHS[monthName];
-  if (!month && month !== 0) return null;
-  if (day < 1 || day > 31) return null;
-  const when = new Date(now);
-  when.setFullYear(year || now.getFullYear(), month, day);
-  when.setHours(23, 59, 0, 0);
-  if (!year && when.getTime() < now.getTime() - 36 * 60 * 60 * 1000) when.setFullYear(when.getFullYear() + 1);
-  return { at: when.getTime(), label: `${day} ${MONTH_NAMES[month]}` };
+  if (match) {
+    const monthFirst = Number.isNaN(Number(match[1]));
+    const day = Number(monthFirst ? match[2] : match[1]);
+    const monthName = (monthFirst ? match[1] : match[2]).toLowerCase();
+    const year = match[3] ? Number(match[3]) : undefined;
+    const month = MONTHS[monthName];
+    if (!month && month !== 0) return null;
+    if (day < 1 || day > 31) return null;
+    const when = new Date(now);
+    when.setFullYear(year || now.getFullYear(), month, day);
+    applyClock(when, text);
+    if (!year && when.getTime() < now.getTime() - 36 * 60 * 60 * 1000) when.setFullYear(when.getFullYear() + 1);
+    return { at: when.getTime(), label: `${day} ${MONTH_NAMES[month]}` };
+  }
+
+  const tomorrow = /\btomorrow\b/i.test(text);
+  const tonight = /\btonight\b/i.test(text);
+  const today = /\btoday\b/i.test(text);
+  if (tomorrow || tonight || today) {
+    const when = new Date(now);
+    if (tomorrow) when.setDate(when.getDate() + 1);
+    applyClock(when, text, tonight);
+    return { at: when.getTime(), label: tomorrow ? 'Tomorrow' : 'Today' };
+  }
+
+  const dayMatch = text.match(/\b(?:by|on|this|next)?\s*(monday|mon|tuesday|tues|tue|wednesday|wed|thursday|thurs|thu|friday|fri|saturday|sat|sunday|sun)\b/i);
+  if (dayMatch) {
+    const targetDay = WEEKDAYS[dayMatch[1].toLowerCase()];
+    if (targetDay !== undefined) {
+      const when = new Date(now);
+      let delta = (targetDay - now.getDay() + 7) % 7;
+      if (delta === 0 && /\bnext\b/i.test(dayMatch[0])) delta = 7;
+      when.setDate(when.getDate() + delta);
+      applyClock(when, text);
+      if (delta === 0 && when.getTime() <= now.getTime()) {
+        when.setDate(when.getDate() + 7);
+      }
+      return { at: when.getTime(), label: dayMatch[1] };
+    }
+  }
+
+  const clockOnly = /\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/i.test(text);
+  if (clockOnly) {
+    const when = new Date(now);
+    applyClock(when, text);
+    if (when.getTime() <= now.getTime()) {
+      when.setDate(when.getDate() + 1);
+    }
+    return { at: when.getTime(), label: 'Today' };
+  }
+
+  return null;
 }
 
 function kindOf(text: string): string {
@@ -69,7 +131,10 @@ function named(text: string, label: string): string {
 function generalTitle(text: string): string {
   const cleaned = text
     .replace(/\b(if i (?:get|got) selected|if got selected|i have|i've got|i need to|i want to|gotta|gotch|please|so that|so)\b/gi, ' ')
-    .replace(/\b(?:on the|on)\s+\d{1,2}(?:st|nd|rd|th)?\s+[a-z]+\b/gi, ' ')
+    .replace(/\b(?:on the|on|by)\s+\d{1,2}(?:st|nd|rd|th)?\s+[a-z]+\b/gi, ' ')
+    .replace(/\b(?:by|on|this|next)\s+(?:monday|mon|tuesday|tues|tue|wednesday|wed|thursday|thurs|thu|friday|fri|saturday|sat|sunday|sun)\b/gi, ' ')
+    .replace(/\b(?:at\s+)?\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/gi, ' ')
+    .replace(/\b(today|tomorrow|tonight)\b/gi, ' ')
     .replace(/\b(adn|and)\b/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim();

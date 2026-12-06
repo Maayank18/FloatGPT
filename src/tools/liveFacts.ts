@@ -97,10 +97,17 @@ function normalize(raw: string): string {
     .toLowerCase()
     .replace(/[₹]/g, ' inr ')
     .replace(/\$/g, ' usd ')
+    .replace(/(मौसम|موسم)/g, ' mausam ')
+    .replace(/(तापमान|टेम्परेचर|टेंपरेचर|टेम्प्रेचर|टैम्परेचर|ٹمپریچر|درجہ\s+حرارت)/g, ' temperature ')
+    .replace(/(दिल्ली|दिल्ही|دلی|دہلی)/g, ' delhi ')
+    .replace(/(आज|अभी|آج)/g, ' aaj ')
+    .replace(/(कितना|कितनी|कैसा|कैसी|क्या|है|हैं|बताओ|बताइए|کتنا|کیسا|کیا|ہے)/g, ' ')
+    .replace(/(में)/g, ' in ')
+    .replace(/(का|की|के|کا|کی|کے)/g, ' ka ')
     .replace(/^(can you|could you|would you|please|just|kindly|tell me|hey|hi|hello)\s+/i, '')
     .replace(/^(please|tell me|tell)\s+/i, '')
     .replace(/\s+(please|thanks|thank you)\b/gi, '')
-    .replace(/[?!.]+$/g, '')
+    .replace(/[?!.؟]+$/g, '')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -124,11 +131,26 @@ function isPlayback(text: string): boolean {
     && !/\b(who sings|who sang|called|titled|named|look up|lookup)\b/.test(text);
 }
 
-function placeAfter(text: string, topic: string): string {
-  const named = text.match(new RegExp(`\\b(?:${topic})\\s+(?:in|of|at|for|near)\\s+([a-z][a-z\\s.'-]{1,40})`));
-  let place = cleanQuery(named?.[1] || '');
-  if (/^(it|this|that|outside|here|there|like|model|code|paper|file|app|system|chat)$/.test(place)) place = '';
+function cleanPlace(value: string): string {
+  let place = cleanQuery(value)
+    .replace(/(?:'s|’s)\s*$/g, '')
+    .replace(/\b(aaj|abhi|kal|yahan|wahan|kitna|kitni|kya|kaisa|kaisi|hai|hain|ho|raha|today|now|current|what|whats|is|are|how|the|a|an|in|of|at|for|outside|bahar)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (place === 'dilli') place = 'delhi';
+  if (/^(it|this|that|outside|here|there|like|model|code|paper|file|app|system|chat|weather|forecast|temperature|mausam)$/.test(place)) {
+    return '';
+  }
   return place;
+}
+
+function extractPlace(text: string, topicPattern: string): string {
+  const after = text.match(new RegExp(`\\b(?:${topicPattern})\\s+(?:in|of|at|for|ka|ki|ke)\\s+([a-z\\u0900-\\u097F][a-z\\u0900-\\u097F\\s.'-]{1,40})`));
+  const fromAfter = cleanPlace(after?.[1] || '');
+  if (fromAfter) return fromAfter;
+
+  const before = text.match(new RegExp(`([a-z\\u0900-\\u097F][a-z\\u0900-\\u097F\\s.'-]{1,40}?)(?:'s|’s|\\s+(?:ka|ki|ke))?\\s+(?:${topicPattern})\\b`));
+  return cleanPlace(before?.[1] || '');
 }
 
 function packageName(text: string): string {
@@ -204,15 +226,12 @@ export function detectLiveFact(raw: string): LiveFact | null {
   if (!text || text.split(/\s+/).length > 28) return null;
 
   if (/\b(weather|forecast|temperature|mausam)\b/.test(text) && !/\b(song|track|who sings|who sang)\b/.test(text)) {
-    const named = text.match(/\b(?:weather|forecast|temperature|mausam)\s+(?:in|of|at|for|ka|ki)\s+([a-z][a-z\s.'-]{1,40})/);
-    const trailing = text.match(/\b([a-z][a-z\s.'-]{1,40})\s+(?:ka|ki|ke)\s+mausam\b/);
-    let place = cleanQuery(named?.[1] || trailing?.[1] || '');
-    if (/^(it|this|that|outside|here|there|like|model|code|paper|file|app|system|chat)$/.test(place)) place = '';
+    const place = extractPlace(text, 'weather|forecast|temperature|mausam');
     return { kind: 'weather', place };
   }
 
   if (/\b(aqi|air quality|pm2\.5|pm2_5)\b/.test(text)) {
-    return { kind: 'air', place: placeAfter(text, 'aqi|air quality|pm2\\.5|pm2_5') };
+    return { kind: 'air', place: extractPlace(text, 'aqi|air quality|pm2\\.5|pm2_5') };
   }
 
   if (/\b(stock|share) price\b/.test(text) || /\b(nse|bse|nasdaq|nyse)\b/.test(text) && /\b(price|quote|rate)\b/.test(text)) {
@@ -290,7 +309,7 @@ export function detectLiveFact(raw: string): LiveFact | null {
 
 async function readJson(url: string, fetchImpl: typeof fetch): Promise<any> {
   const response = await fetchImpl(url, {
-    headers: { Accept: 'application/json', 'User-Agent': 'FloatGPT/2.3.3' },
+    headers: { Accept: 'application/json', 'User-Agent': 'FloatGPT/2.3.4' },
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   if (response.status === 404) return null;

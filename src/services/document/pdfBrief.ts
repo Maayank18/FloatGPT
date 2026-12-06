@@ -14,10 +14,10 @@ const GROQ_MODELS = new Set([
   'mixtral-8x7b-32768',
 ]);
 
-/** Text that follows /pdf, "make a pdf:", or "create pdf:". */
+/** Text that follows /pdf, /doc, "make a pdf:", or "create pdf:". */
 export function pdfBody(raw: string): string {
   return raw
-    .replace(/^\s*\/pdf\b[:\s]*/i, '')
+    .replace(/^\s*\/(?:pdf|doc)\b[:\s]*/i, '')
     .replace(/^\s*(?:make a pdf|create pdf)\s*:\s*/i, '')
     .trim();
 }
@@ -129,9 +129,15 @@ export async function draftPdf(topic: string, state: AppState): Promise<string> 
   if (!provider) throw new Error('No model is available to write this document.');
 
   const models = config.selectedModels as Record<string, string> | undefined;
+  const defaultCloudModels: Record<string, string> = {
+    groq: 'openai/gpt-oss-120b',
+    google: 'gemini-2.5-flash',
+    openai: 'gpt-4o-mini',
+    anthropic: 'claude-3-5-haiku-20241022',
+  };
   let model = route.local
     ? route.model || LOCAL_MODEL_ID
-    : (models?.[route.providerId] || (route.providerId === 'groq' ? 'openai/gpt-oss-120b' : 'gemini-2.5-flash'));
+    : (models?.[route.providerId] || defaultCloudModels[route.providerId] || 'gemini-2.5-flash');
   if (!route.local && route.providerId === 'groq' && !GROQ_MODELS.has(model)) {
     model = 'openai/gpt-oss-120b';
   }

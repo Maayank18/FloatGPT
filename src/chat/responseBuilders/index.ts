@@ -9,11 +9,35 @@ export function buildCommandResponse(command: SlashCommandType, rawResponse: str
   let output = rawResponse.trim();
 
   if (command === 'diagram') {
-    const alreadyFenced = /```mermaid/i.test(output);
-    if (!alreadyFenced) {
+    const fenced = output.match(/```mermaid\s*([\s\S]*?)```/i);
+    if (fenced) {
+      output = `\`\`\`mermaid\n${fenced[1].trim()}\n\`\`\``;
+    } else {
       const body = output.replace(/^```[a-z]*\s*/i, '').replace(/```\s*$/i, '').trim();
       output = `\`\`\`mermaid\n${body}\n\`\`\``;
     }
+  }
+
+  if (command === 'summary') {
+    output = output
+      .replace(/^(?:sure[,.]?\s*)?(?:here(?:'s| is)(?: a| the)? summary[:.]?\s*|summary[:.]?\s*)/i, '')
+      .trim();
+  }
+
+  if (command === 'rewrite') {
+    output = output
+      .replace(/^(?:sure[,.]?\s*)?(?:here(?:'s| is)(?: a| the)? (?:rewritten|improved|revised|edited)(?: version| text| message)?[:.]?\s*)/i, '')
+      .replace(/^["'`]+|["'`]+$/g, '')
+      .trim();
+  }
+
+  if (command === 'bullets') {
+    const bulletLines = output
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => /^([-*•]|\d+[.)])\s+/.test(line))
+      .map((line) => line.replace(/^([*•]|\d+[.)])\s+/, '- '));
+    if (bulletLines.length > 0) output = bulletLines.join('\n');
   }
 
   if (command === 'translate') {

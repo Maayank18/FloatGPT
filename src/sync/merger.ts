@@ -17,15 +17,31 @@ export const SyncMerger = {
     // Always normalize the incoming payload to ensure no schemas are broken
     const normalizedRemote = normalizeAppState(remotePayload);
 
-    // RULE 1: Never overwrite local transcripts with remote data.
-    // Transcripts are surface-local and managed by local persistence (IndexedDB).
-    // An Orb conversation must never overwrite, reset, delete, or replace Playground conversation state.
-    // A Playground conversation must never overwrite, reset, delete, or replace Orb conversation state.
-    normalizedRemote.messages = localState.messages || [];
-    normalizedRemote.playgroundMessages = localState.playgroundMessages || [];
+    // RULE 1: Never overwrite active local transcripts with remote data.
+    // An Orb conversation must never overwrite Playground conversation state and vice versa.
+    // When local transcripts are empty (e.g., fresh sign-in after sign-out), restore the account's saved chats.
+    const localOrb = Array.isArray(localState.messages) ? localState.messages : [];
+    const remoteOrb = Array.isArray(normalizedRemote.messages) ? normalizedRemote.messages : [];
+    normalizedRemote.messages = localOrb.length > 0 ? localOrb : remoteOrb;
+
+    const localPlay = Array.isArray(localState.playgroundMessages) ? localState.playgroundMessages : [];
+    const remotePlay = Array.isArray(normalizedRemote.playgroundMessages) ? normalizedRemote.playgroundMessages : [];
+    normalizedRemote.playgroundMessages = localPlay.length > 0 ? localPlay : remotePlay;
+
     // Documents live on this device. A cloud snapshot must not restore a file the user removed.
     normalizedRemote.knowledge = localState.knowledge || [];
     normalizedRemote.dismissedKnowledgeIds = localState.dismissedKnowledgeIds || [];
+
+    // Preserve local API keys (cloud profile intentionally strips apiKeys: {}).
+    const localKeys = localState.settings?.aiConfig?.apiKeys || {};
+    const remoteKeys = normalizedRemote.settings?.aiConfig?.apiKeys || {};
+    const mergedKeys: Record<string, string> = { ...(localKeys as Record<string, string>) };
+    for (const [k, v] of Object.entries(remoteKeys as Record<string, string>)) {
+      if (v) mergedKeys[k] = v;
+    }
+    if (normalizedRemote.settings?.aiConfig) {
+      normalizedRemote.settings.aiConfig.apiKeys = mergedKeys;
+    }
 
     // RULE 3: Preserve local analytics if remote is empty/default
     if (localState.habitProfile?.focusWindow !== 'Unknown' && normalizedRemote.habitProfile?.focusWindow === 'Unknown') {
@@ -35,13 +51,25 @@ export const SyncMerger = {
       normalizedRemote.executionProfile = localState.executionProfile;
     }
 
-    // RULE 4: Use whichever history has more entries
+    // RULE 4: Preserve history & merge unique past sessions by id across local + remote
     if ((localState.history?.length || 0) > (normalizedRemote.history?.length || 0)) {
       normalizedRemote.history = localState.history;
     }
-    if ((localState.pastSessions?.length || 0) > (normalizedRemote.pastSessions?.length || 0)) {
-      normalizedRemote.pastSessions = localState.pastSessions;
+    const mergedSessionsMap = new Map<string, any>();
+    for (const s of [...(normalizedRemote.pastSessions || []), ...(localState.pastSessions || [])]) {
+      if (!s || typeof s !== 'object' || !s.id) continue;
+      const existing = mergedSessionsMap.get(s.id);
+      if (!existing) {
+        mergedSessionsMap.set(s.id, s);
+        continue;
+      }
+      const existingCount = (existing.messages?.length || 0) + (existing.playgroundMessages?.length || 0) + (existing.tasks?.length || 0);
+      const nextCount = (s.messages?.length || 0) + (s.playgroundMessages?.length || 0) + (s.tasks?.length || 0);
+      if (nextCount >= existingCount) mergedSessionsMap.set(s.id, s);
     }
+    normalizedRemote.pastSessions = [...mergedSessionsMap.values()]
+      .sort((a, b) => (Number(b.date) || 0) - (Number(a.date) || 0))
+      .slice(0, 50);
 
     // Preserve metrics if local has a more recent calculation
     if ((localState.metrics?.lastCalculatedAt || 0) > (normalizedRemote.metrics?.lastCalculatedAt || 0)) {

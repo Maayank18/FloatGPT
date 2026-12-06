@@ -290,10 +290,7 @@ export function BesideDock({
 
   handlerRef.current = (event) => {
     if (event.kind === 'peers') return;
-    if (event.kind === 'code' && event.code) {
-      setOwnCode(event.code);
-      return;
-    }
+    if (event.kind === 'code') return;
     if (event.kind === 'phase') {
       if (event.peerName) setPeerName(event.peerName);
       if (event.phase === 'ringing') {

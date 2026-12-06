@@ -31,17 +31,21 @@ const INK_TEXT = '#141414';
 
 export function OrbActionMenu({
   pencilDisabled,
+  canvasDisabled,
   onTalkStart,
   onTalkEnd,
   onTalkCancel,
   onPencil,
+  onCanvas,
   onDismiss,
 }: {
   pencilDisabled: boolean;
+  canvasDisabled?: boolean;
   onTalkStart: () => void;
   onTalkEnd: () => void;
   onTalkCancel: () => void;
   onPencil: () => void;
+  onCanvas?: () => void;
   onDismiss: () => void;
 }) {
   return (
@@ -67,6 +71,16 @@ export function OrbActionMenu({
       >
         InkSight
       </button>
+      {onCanvas && (
+        <button
+          type="button"
+          disabled={canvasDisabled}
+          className="mt-1 w-full rounded-lg px-2.5 py-1.5 text-left text-[12px] font-medium text-text-primary hover:bg-panel-hover disabled:opacity-40"
+          onClick={onCanvas}
+        >
+          Screen Canvas
+        </button>
+      )}
     </div>
   );
 }
@@ -253,7 +267,7 @@ export function MagicPencil({ onClose }: { onClose: () => void }) {
       let words = tidyOcr(read?.ocrText || '');
       if (!hasReadableText(words)) {
         setStatus(writing ? 'Reading your writing…' : 'Looking at the picture…');
-        words = await transcribeMark(await shrinkDataUrl(image, 480), source);
+        words = await transcribeMark(await shrinkDataUrl(image, 480), source, useAppStore.getState().state);
       }
       if (!hasReadableText(words) && writing) {
         throw new Error('I couldn\'t read that writing. Write it a little larger and try again.');

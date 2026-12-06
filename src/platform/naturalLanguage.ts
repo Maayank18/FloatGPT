@@ -19,6 +19,7 @@ const TYPOS: [RegExp, string][] = [
   [/\bdeskop\b|\bdeskto\b/g, 'desktop'],
   [/\btotla\b/g, 'total'],
   [/\bwhihc\b|\bwich\b/g, 'which'],
+  [/\bap+l+i?ca+tions?\b/g, 'applications'],
 ];
 
 const LEADING =

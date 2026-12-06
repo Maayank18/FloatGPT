@@ -11,7 +11,10 @@ export type DiagKind =
   | 'battery'
   | 'system'
   | 'desktop_folders'
+  | 'desktop_items'
   | 'screen_recordings'
+  | 'screenshots'
+  | 'folders_and_screenshots'
   | 'top_processes'
   | 'open_taskmgr_and_ram';
 
@@ -40,11 +43,29 @@ export interface DiagSnapshot {
   cpu?: { percent: number; cores: number; model: string };
   battery?: { percent: number; charging: boolean; status?: number; statusText?: string } | null;
   desktopFolders?: { path: string; count: number; folders: string[] };
+  desktopItems?: {
+    paths: string[];
+    total: number;
+    folderCount: number;
+    appCount: number;
+    fileCount: number;
+    folders: string[];
+    apps: string[];
+    files: string[];
+  };
   /** Flat fields returned by the desktop scan before they are nested. */
   path?: string;
   count?: number;
   folders?: string[];
   screenRecordings?: {
+    count: number;
+    totalBytes: number;
+    totalMb: number;
+    totalGb: number;
+    locations: { dir: string; count: number }[];
+    recent: { name: string; folder: string; sizeMb: number; date: string }[];
+  };
+  screenshots?: {
     count: number;
     totalBytes: number;
     totalMb: number;
@@ -79,6 +100,24 @@ export function detectSystemDiagIntent(raw: string): DiagKind | null {
 
   const mentionsDesktop = /\b(desktop|deskop|deskto)\b/.test(q);
   const mentionsFolder = /\b(folder|folders|directory|directories)\b/.test(q);
+  const mentionsDesktopAppsOrItems =
+    /\b(apps?|applications?|programs?|shortcuts?|icons?|files?|items?|everything)\b/.test(q);
+  const mentionsScreenshot = /\b(screenshots?|screen\s*shots?|ss)\b/.test(q);
+  const asksCountOrList =
+    /\b(how many|count|number of|list|present|kitne|kitna|kitni|show|what|total|all|do i have|on my (pc|laptop|computer|desktop)|in my desktop|in total)\b/.test(q);
+
+  if (mentionsScreenshot && mentionsFolder && asksCountOrList) {
+    return 'folders_and_screenshots';
+  }
+
+  if (mentionsScreenshot && (asksCountOrList || /^(screenshots?|count screenshots?|total screenshots?|how many screenshots?|how many ss)$/i.test(q))) {
+    return 'screenshots';
+  }
+
+  if (mentionsDesktop && mentionsDesktopAppsOrItems && (asksCountOrList || /\bdesktop\s*(pe|par|per|in|on)\b/.test(q))) {
+    return 'desktop_items';
+  }
+
   if (mentionsDesktop && mentionsFolder) {
     if (
       /\b(how many|count|number of|list|present|kitne|kitna|show|what|total|all)\b/.test(q) ||
@@ -191,7 +230,7 @@ export function formatDiagMessage(kind: DiagKind, snap: DiagSnapshot): string {
       ].join('\n');
     }
 
-    const folderLines = folders.map((f) => `• 📁 **${f}**`).join('\n');
+    const folderLines = folders.map((f) => `- 📁 **${f}**`).join('\n');
     return [
       `📁 **Desktop Folders Audit (Live Local OS)**`,
       '',
@@ -202,6 +241,48 @@ export function formatDiagMessage(kind: DiagKind, snap: DiagSnapshot): string {
       '',
       `*(Queried instantly from your local filesystem — 0 tokens used, 100% offline)*`
     ].join('\n');
+  }
+
+  // ─── A2. Full Desktop Audit (Folders + Applications + Files) ─
+  if (kind === 'desktop_items' && snap.desktopItems) {
+    const { paths, total, folderCount, appCount, fileCount, folders, apps, files } = snap.desktopItems;
+    const summaryTable = [
+      `| Category | Count |`,
+      `| :--- | :---: |`,
+      `| 📁 Folders | **${folderCount}** |`,
+      `| 🚀 Applications & Shortcuts | **${appCount}** |`,
+      ...(fileCount > 0 ? [`| 📄 Files | **${fileCount}** |`] : []),
+      `| **Total Items** | **${total}** |`
+    ];
+    const lines = [
+      `🖥️ **Desktop Inventory Audit (Live Local OS)**`,
+      '',
+      `Total on Desktop: **${total} item${total === 1 ? '' : 's'}** — **${folderCount} folder${folderCount === 1 ? '' : 's'}**, **${appCount} application${appCount === 1 ? '' : 's'}**${fileCount > 0 ? `, **${fileCount} file${fileCount === 1 ? '' : 's'}**` : ''}`,
+      ...(paths?.length ? [`📍 Scanned: ${paths.map((p) => `\`${p}\``).join(' + ')}`] : []),
+      '',
+      ...summaryTable,
+      ''
+    ];
+    if (folders?.length) {
+      lines.push(`### 📁 Folders (${folders.length})`);
+      lines.push('');
+      lines.push(...folders.map((f) => `- **${f}**`));
+      lines.push('');
+    }
+    if (apps?.length) {
+      lines.push(`### 🚀 Applications & Shortcuts (${apps.length})`);
+      lines.push('');
+      lines.push(...apps.map((a) => `- **${a}**`));
+      lines.push('');
+    }
+    if (files?.length) {
+      lines.push(`### 📄 Files (${files.length})`);
+      lines.push('');
+      lines.push(...files.map((f) => `- \`${f}\``));
+      lines.push('');
+    }
+    lines.push(`*(Scanned directly across User & Public Desktops — 0 tokens used, 100% offline)*`);
+    return lines.join('\n');
   }
 
   // ─── B. Screen Recordings Audit ───────────────────────────────
@@ -226,23 +307,76 @@ export function formatDiagMessage(kind: DiagKind, snap: DiagSnapshot): string {
     ];
 
     if (recent && recent.length > 0) {
-      lines.push(`**Recent Recordings:**`);
+      lines.push(`### 📹 Recent Recordings`);
+      lines.push('');
       for (const r of recent.slice(0, 8)) {
-        lines.push(`• 📹 \`${r.name}\` (${r.sizeMb} MB) · *${r.folder}* ${r.date ? `(${r.date})` : ''}`);
+        lines.push(`- \`${r.name}\` (${r.sizeMb} MB) · *${r.folder}*${r.date ? ` (${r.date})` : ''}`);
       }
       lines.push('');
     }
 
     if (locations && locations.length > 0) {
-      lines.push(`📂 **Folder Distribution:**`);
+      lines.push(`### 📂 Folder Distribution`);
+      lines.push('');
       for (const loc of locations) {
-        lines.push(`• \`${loc.dir}\`: **${loc.count}** recording${loc.count === 1 ? '' : 's'}`);
+        lines.push(`- \`${loc.dir}\`: **${loc.count}** recording${loc.count === 1 ? '' : 's'}`);
       }
       lines.push('');
     }
 
     lines.push(`*(Scanned directly from your local storage — 0 tokens used, 100% offline)*`);
     return lines.join('\n');
+  }
+
+  // ─── B2. Screenshots Audit ───────────────────────────────────
+  if (kind === 'screenshots' && snap.screenshots) {
+    const { count, totalGb, totalMb, locations, recent } = snap.screenshots;
+    if (count === 0) {
+      return [
+        `🖼️ **Screenshots Summary (Live Local OS)**`,
+        '',
+        `Found **0 screenshots** in your Pictures\\Screenshots and Desktop capture folders.`,
+        '',
+        `*(Scanned local filesystem — 0 tokens used, 100% offline)*`
+      ].join('\n');
+    }
+
+    const sizeDisplay = totalGb >= 1 ? `${totalGb} GB` : `${totalMb} MB`;
+    const lines = [
+      `🖼️ **Screenshots Summary (Live Local OS)**`,
+      '',
+      `Found **${count} screenshot${count === 1 ? '' : 's'}** in total (**${sizeDisplay}**):`,
+      ''
+    ];
+    if (recent && recent.length > 0) {
+      lines.push(`### 🖼️ Recent Screenshots`);
+      lines.push('');
+      for (const r of recent.slice(0, 8)) {
+        lines.push(`- \`${r.name}\` (${r.sizeMb} MB) · *${r.folder}*${r.date ? ` (${r.date})` : ''}`);
+      }
+      lines.push('');
+    }
+    if (locations && locations.length > 0) {
+      lines.push(`### 📂 Folder Distribution`);
+      lines.push('');
+      for (const loc of locations) {
+        lines.push(`- \`${loc.dir}\`: **${loc.count}** screenshot${loc.count === 1 ? '' : 's'}`);
+      }
+      lines.push('');
+    }
+    lines.push(`*(Scanned directly from your local storage — 0 tokens used, 100% offline)*`);
+    return lines.join('\n');
+  }
+
+  // ─── B3. Combined Desktop Folders + Screenshots Audit ─────────
+  if (kind === 'folders_and_screenshots' && (snap.desktopFolders || snap.screenshots)) {
+    const dMsg = snap.desktopFolders
+      ? formatDiagMessage('desktop_folders', { ok: true, desktopFolders: snap.desktopFolders })
+      : '';
+    const sMsg = snap.screenshots
+      ? formatDiagMessage('screenshots', { ok: true, screenshots: snap.screenshots })
+      : '';
+    return [dMsg, sMsg].filter(Boolean).join('\n\n---\n\n');
   }
 
   // ─── C. Top RAM Consuming Processes & Open Task Manager ────────
@@ -337,6 +471,10 @@ export function formatDiagMessage(kind: DiagKind, snap: DiagSnapshot): string {
     ].filter(Boolean).join('\n');
   }
 
+  if (kind !== 'system') {
+    return '⚠️ That OS view could not be read from the current Electron session. Restart FloatGPT once and try again.';
+  }
+
   // ─── G. Full System Overview ──────────────────────────────────
   const lines = [`💻 **${snap.hostname || 'This PC'}** · ${snap.platform || ''}`, ''];
   if (ram) {
@@ -360,6 +498,50 @@ export function formatDiagMessage(kind: DiagKind, snap: DiagSnapshot): string {
   return lines.join('\n');
 }
 
+async function fallbackDesktopItemsViaScript(win: any): Promise<DiagSnapshot | null> {
+  const exec = win?.electronAPI?.flow?.executeScript;
+  if (!exec) return null;
+  const script = `
+$dirs = @([Environment]::GetFolderPath('Desktop'), (Join-Path $env:USERPROFILE 'Desktop'), (Join-Path $env:PUBLIC 'Desktop')) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique
+$folders = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+$apps = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+$files = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+foreach ($d in $dirs) {
+  Get-ChildItem -LiteralPath $d -ErrorAction SilentlyContinue | ForEach-Object {
+    if ($_.Name.StartsWith('.') -or $_.Name.StartsWith('$') -or $_.Name -ieq 'desktop.ini') { return }
+    if ($_.PSIsContainer) { [void]$folders.Add($_.Name) }
+    elseif ($_.Extension -in '.lnk','.url','.appref-ms','.exe','.app') { [void]$apps.Add([System.IO.Path]::GetFileNameWithoutExtension($_.Name)) }
+    else { [void]$files.Add($_.Name) }
+  }
+}
+@{ paths = @($dirs); folders = @($folders | Sort-Object); apps = @($apps | Sort-Object); files = @($files | Sort-Object) } | ConvertTo-Json -Compress
+`;
+  try {
+    const res = await exec(script);
+    if (!res?.success || !res?.output) return null;
+    const parsed = JSON.parse(String(res.output).trim());
+    const folders = Array.isArray(parsed.folders) ? parsed.folders : (parsed.folders ? [parsed.folders] : []);
+    const apps = Array.isArray(parsed.apps) ? parsed.apps : (parsed.apps ? [parsed.apps] : []);
+    const files = Array.isArray(parsed.files) ? parsed.files : (parsed.files ? [parsed.files] : []);
+    const paths = Array.isArray(parsed.paths) ? parsed.paths : (parsed.paths ? [parsed.paths] : []);
+    return {
+      ok: true,
+      desktopItems: {
+        paths,
+        total: folders.length + apps.length + files.length,
+        folderCount: folders.length,
+        appCount: apps.length,
+        fileCount: files.length,
+        folders,
+        apps,
+        files,
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Universal diagnostics runner with Electron IPC and browser fallbacks.
  */
@@ -369,8 +551,12 @@ export async function runSystemDiagnostics(kind: DiagKind): Promise<string> {
 
   if (api) {
     try {
-      const snap = await api(kind);
-      return formatDiagMessage(kind, (snap as DiagSnapshot) || { ok: false, error: 'empty snapshot' });
+      const snap = await api(kind) as DiagSnapshot;
+      if (kind === 'desktop_items' && !snap?.desktopItems) {
+        const scriptSnap = await fallbackDesktopItemsViaScript(win);
+        if (scriptSnap?.desktopItems) return formatDiagMessage('desktop_items', scriptSnap);
+      }
+      return formatDiagMessage(kind, snap || { ok: false, error: 'empty snapshot' });
     } catch (err: any) {
       return `⚠️ Hardware read failed: ${err?.message || 'unknown error'}`;
     }

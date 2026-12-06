@@ -83,6 +83,18 @@ function assert(cond: boolean, name: string) {
   const file = detectLocalOsIntent('create a file on desktop named hello');
   assert(file?.kind === 'create_file' && file.folder === 'desktop' && file.name.includes('hello'), 'desktop file');
 
+  const quotedFile = detectLocalOsIntent('write "hello world" into demo.txt on desktop');
+  assert(quotedFile?.kind === 'create_file' && quotedFile.name === 'demo.txt' && quotedFile.content.includes('hello world'), 'write quoted text into desktop file');
+
+  const closeNotepad = detectLocalOsIntent('close notepad');
+  assert(closeNotepad?.kind === 'close_window' && closeNotepad.label === 'Notepad', 'close notepad cleanly');
+
+  const closeVscode = detectLocalOsIntent('close vs code');
+  assert(closeVscode?.kind === 'close_window' && closeVscode.label === 'Visual Studio Code', 'close vs code cleanly');
+
+  assert(detectLocalOsIntent('rename hello.txt on desktop to demo.txt') === null, 'rename goes to OS agent with confirmation');
+  assert(detectLocalOsIntent('delete demo.txt on desktop') === null, 'delete goes to OS agent firewall');
+
   const edge = detectLocalOsIntent('open the edge browser that is currently being opened');
   assert(edge?.kind === 'open_app' && edge.appName === 'msedge', 'existing edge phrase');
 

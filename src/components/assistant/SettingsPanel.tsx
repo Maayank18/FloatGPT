@@ -62,11 +62,11 @@ export function SettingsPanel({ state, setState, resetStore, onOpenKeys }: { sta
   useEffect(() => {
     if (activeSection !== 'privacy') return;
     let alive = true;
-    LocalAdapter.getBackupSavedAt().then((savedAt) => {
+    LocalAdapter.getBackupSavedAt(account?.uid).then((savedAt) => {
       if (alive) setBackupSavedAt(savedAt);
     });
     return () => { alive = false; };
-  }, [activeSection, settings.privacy.autoBackupDays]);
+  }, [activeSection, settings.privacy.autoBackupDays, account?.uid]);
 
   const handleCheckUpdates = async () => {
     setIsCheckingUpdate(true);
@@ -306,7 +306,7 @@ export function SettingsPanel({ state, setState, resetStore, onOpenKeys }: { sta
                   <div className={`font-semibold ${account ? 'text-emerald-400' : 'text-text-muted'}`}>
                     {account ? 'Saved' : 'On this device'}
                   </div>
-                  <p className="text-[10px] text-text-muted">Profile and plans are saved. Chats stay on this device.</p>
+                  <p className="text-[10px] text-text-muted">Profile, plans, and chats are synced to your account.</p>
                 </div>
 
                 <div className="p-3 rounded-xl bg-card border border-card-border/60 space-y-1">
@@ -807,7 +807,7 @@ export function SettingsPanel({ state, setState, resetStore, onOpenKeys }: { sta
                       type="button"
                       onClick={async () => {
                         if (!confirm('Replace the current workspace with the last backup?')) return;
-                        const restored = await LocalAdapter.restoreBackup();
+                        const restored = await LocalAdapter.restoreBackup(account?.uid);
                         if (!restored) {
                           showToast('No backup is stored on this device.');
                           return;
@@ -932,17 +932,23 @@ export function SettingsPanel({ state, setState, resetStore, onOpenKeys }: { sta
             <div className="pt-2">
               <SectionHeader title="Danger Zone" description="Account actions and destructive operations." />
               <div className="bg-danger/5 border border-danger/20 rounded-2xl p-4 shadow-sm flex flex-col gap-3">
-                <button
-                  type="button"
-                  onClick={async () => {
-                    localStorage.removeItem('floatgpt_auth_dismissed');
-                    await logoutAccount();
-                  }}
-                  className="w-full flex items-center justify-center gap-2 p-3 bg-card border border-card-border hover:bg-bg-secondary text-text-primary rounded-xl text-xs font-bold uppercase tracking-wider transition-colors shadow-sm mb-2 cursor-pointer"
-                >
-                  Sign Out
-                </button>
-                <div className="h-px w-full bg-danger/20 my-1"></div>
+                {account && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!confirm('Are you sure you want to sign out of FloatGPT on this device?')) return;
+                        localStorage.removeItem('floatgpt_auth_dismissed');
+                        await logoutAccount();
+                        showToast('Signed out successfully.');
+                      }}
+                      className="w-full flex items-center justify-center gap-2 p-3 bg-card border border-card-border hover:bg-bg-secondary text-text-primary rounded-xl text-xs font-bold uppercase tracking-wider transition-colors shadow-sm mb-2 cursor-pointer"
+                    >
+                      Sign Out
+                    </button>
+                    <div className="h-px w-full bg-danger/20 my-1"></div>
+                  </>
+                )}
                 <p className="text-[11px] text-text-secondary leading-relaxed">
                   Resetting the workspace will permanently delete all projects, tasks, history, and learned AI profile data. 
                 </p>

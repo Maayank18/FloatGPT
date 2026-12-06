@@ -88,4 +88,16 @@ assert.equal(slashSubject('next', '', [{ role: 'assistant', content: 'The build 
 assert.ok(missingSlashHelp('research').includes('arXiv'));
 assert.ok(missingSlashHelp('compare').includes('/compare'));
 
+const diagramTrimmed = buildCommandResponse('diagram', 'Here is your diagram:\n```mermaid\ngraph TD\n  A-->B\n```\nHope that helps!');
+assert.equal(diagramTrimmed, '```mermaid\ngraph TD\n  A-->B\n```');
+
+const cleanBullets = buildCommandResponse('bullets', 'Here are the points:\n* First point\n2. Second point\nDone.');
+assert.equal(cleanBullets, '- First point\n- Second point');
+
+const cleanRewrite = buildCommandResponse('rewrite', 'Here is the rewritten version: "Please share the updated deck by 5 PM."');
+assert.equal(cleanRewrite, 'Please share the updated deck by 5 PM.');
+
+const cleanSummary = buildCommandResponse('summary', 'Here is a summary: Fast checks passed cleanly.');
+assert.equal(cleanSummary, 'Fast checks passed cleanly.');
+
 console.log('slash command tests passed');

@@ -95,20 +95,22 @@ export async function fetchGoogleGemini(
     completion: um.candidatesTokenCount,
     total: um.totalTokenCount
   });
-  const part = data.candidates?.[0]?.content?.parts?.[0];
+  const parts = data.candidates?.[0]?.content?.parts;
+  const fnPart = Array.isArray(parts) ? parts.find((p: any) => p?.functionCall) : undefined;
+  const textPart = Array.isArray(parts) ? parts.find((p: any) => typeof p?.text === 'string' && !p?.thought) || parts[0] : undefined;
   
-  if (!part) throw new Error("No content returned from Gemini API");
+  if (!fnPart && !textPart) throw new Error("No content returned from Gemini API");
   
   // Handle Function Call return
-  if (part.functionCall) {
+  if (fnPart?.functionCall) {
     return { 
       isToolCall: true,
-      toolName: part.functionCall.name,
-      toolArgs: part.functionCall.args 
+      toolName: fnPart.functionCall.name,
+      toolArgs: fnPart.functionCall.args 
     };
   }
 
-  const text = part.text;
+  const text = textPart?.text;
   if (!text) throw new Error("No text returned from Gemini API");
   
   if (isPlanMode || (text.trim().startsWith('{') && (text.includes('"newGoals"') || text.includes('"newTasks"') || text.includes('"newProjects"') || text.includes('"message"')))) {

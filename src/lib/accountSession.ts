@@ -9,11 +9,15 @@ export type AccountSessionUser = {
 };
 
 type AccountListener = (user: AccountSessionUser | null) => void;
+type BeforeLogoutHook = () => Promise<void>;
 
 const listeners = new Set<AccountListener>();
+const beforeLogoutHooks = new Set<BeforeLogoutHook>();
 let profileRevision = 0;
 
-const DROPPED_FIELDS = ['messages', 'playgroundMessages', 'history', 'pastSessions', 'knowledge'] as const;
+// Local extracted document chunks stay on-device; chat transcripts and sessions sync with the account.
+const DROPPED_FIELDS = ['knowledge'] as const;
+const CLOUD_MAX_BYTES = 1_200_000;
 
 function toSessionUser(user: { id: string; email?: string; name?: string } | null | undefined): AccountSessionUser | null {
   if (!user?.id) return null;
@@ -183,6 +187,17 @@ export async function restoreAccountSession(): Promise<AccountSessionUser | null
 }
 
 export async function logoutAccount(): Promise<void> {
+  // Flush pending local and cloud saves before clearing auth tokens.
+  if (token() && beforeLogoutHooks.size > 0) {
+    try {
+      await Promise.race([
+        Promise.allSettled([...beforeLogoutHooks].map((hook) => hook())),
+        new Promise((resolve) => setTimeout(resolve, 2500)),
+      ]);
+    } catch {
+      // Never block sign-out if a flush hook fails.
+    }
+  }
   profileRevision = 0;
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
@@ -197,11 +212,74 @@ export async function logoutAccount(): Promise<void> {
   }
 }
 
+export function registerBeforeLogout(hook: BeforeLogoutHook): () => void {
+  beforeLogoutHooks.add(hook);
+  return () => {
+    beforeLogoutHooks.delete(hook);
+  };
+}
+
+function compactMessageList(list: unknown, maxItems: number): unknown[] {
+  if (!Array.isArray(list)) return [];
+  return list.slice(-maxItems).map((entry) => {
+    if (!entry || typeof entry !== 'object') return entry;
+    const msg = { ...(entry as Record<string, unknown>) };
+    if (Array.isArray(msg.attachments)) {
+      msg.attachments = msg.attachments.map((att: unknown) => {
+        if (!att || typeof att !== 'object') return att;
+        const row = { ...(att as Record<string, unknown>) };
+        delete row.data;
+        if (typeof row.url === 'string' && row.url.startsWith('data:')) delete row.url;
+        if (typeof row.content === 'string' && row.content.length > 4000) {
+          row.content = row.content.slice(0, 4000);
+        }
+        return row;
+      });
+    }
+    return msg;
+  });
+}
+
 export function stripAccountProfile<T extends Record<string, unknown>>(state: T): T {
   const copy = JSON.parse(JSON.stringify(state)) as T;
-  for (const field of DROPPED_FIELDS) delete (copy as Record<string, unknown>)[field];
+  const record = copy as Record<string, unknown>;
+  for (const field of DROPPED_FIELDS) delete record[field];
+  if (Array.isArray(record.messages)) {
+    record.messages = compactMessageList(record.messages, 150);
+  }
+  if (Array.isArray(record.playgroundMessages)) {
+    record.playgroundMessages = compactMessageList(record.playgroundMessages, 150);
+  }
+  if (Array.isArray(record.history)) {
+    record.history = record.history.slice(-100);
+  }
+  if (Array.isArray(record.pastSessions)) {
+    record.pastSessions = record.pastSessions.slice(0, 50).map((session) => {
+      if (!session || typeof session !== 'object') return session;
+      const row = { ...(session as Record<string, unknown>) };
+      if (Array.isArray(row.messages)) row.messages = compactMessageList(row.messages, 80);
+      if (Array.isArray(row.playgroundMessages)) row.playgroundMessages = compactMessageList(row.playgroundMessages, 80);
+      if (Array.isArray(row.history)) row.history = row.history.slice(-40);
+      return row;
+    });
+  }
   const settings = (copy as { settings?: { aiConfig?: { apiKeys?: unknown } } }).settings;
   if (settings?.aiConfig) settings.aiConfig.apiKeys = {};
+
+  // Ensure cloud payload stays comfortably under MongoDB's 1.5 MB guard.
+  while (JSON.stringify(record).length > CLOUD_MAX_BYTES) {
+    if (Array.isArray(record.pastSessions) && record.pastSessions.length > 1) {
+      record.pastSessions = record.pastSessions.slice(0, Math.max(1, Math.floor(record.pastSessions.length / 2)));
+    } else if (Array.isArray(record.history) && record.history.length > 10) {
+      record.history = record.history.slice(-10);
+    } else if (Array.isArray(record.messages) && record.messages.length > 20) {
+      record.messages = record.messages.slice(-Math.floor(record.messages.length / 2));
+    } else if (Array.isArray(record.playgroundMessages) && record.playgroundMessages.length > 20) {
+      record.playgroundMessages = record.playgroundMessages.slice(-Math.floor(record.playgroundMessages.length / 2));
+    } else {
+      break;
+    }
+  }
   return copy;
 }
 

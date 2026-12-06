@@ -22,9 +22,12 @@ export function createOpenAICompatibleProvider(endpoint: string, providerLabel: 
     maxTokens: number, isPlanMode: boolean,
     attachments?: any[], useWebSearch?: boolean, tools?: any[]
   ) {
+    const isOpenAIReasoning = !providerLabel.toLowerCase().includes('groq') && /^o\d/i.test(model.trim());
     const isVisionModel = model.toLowerCase().includes('vision') || 
                           model.toLowerCase().includes('4o') || 
-                          model.toLowerCase().includes('gpt-4-turbo');
+                          model.toLowerCase().includes('gpt-4-turbo') ||
+                          model.toLowerCase().includes('gpt-4.1') ||
+                          isOpenAIReasoning;
 
     const mapAttachments = (atts: any[]) => atts.map((att: any) => ({
       type: 'image_url',
@@ -70,8 +73,9 @@ export function createOpenAICompatibleProvider(endpoint: string, providerLabel: 
     const payload: any = {
       model,
       messages,
-      temperature,
-      max_tokens: maxTokens,
+      ...(isOpenAIReasoning
+        ? { max_completion_tokens: Math.max(1024, maxTokens) }
+        : { temperature, max_tokens: maxTokens }),
       ...(isPlanMode ? { response_format: { type: "json_object" } } : {})
     };
 
@@ -144,10 +148,17 @@ export function createOpenAICompatibleProvider(endpoint: string, providerLabel: 
     // Handle Tool Calls (OpenAI/Groq Format)
     if (messageObj?.tool_calls && messageObj.tool_calls.length > 0) {
       const toolCall = messageObj.tool_calls[0];
+      let parsedArgs: any = {};
+      const rawArgs = toolCall.function?.arguments;
+      if (rawArgs && typeof rawArgs === 'object') {
+        parsedArgs = rawArgs;
+      } else if (typeof rawArgs === 'string') {
+        try { parsedArgs = JSON.parse(rawArgs); } catch { parsedArgs = { script: rawArgs }; }
+      }
       return {
         isToolCall: true,
-        toolName: toolCall.function.name,
-        toolArgs: JSON.parse(toolCall.function.arguments)
+        toolName: toolCall.function?.name,
+        toolArgs: parsedArgs
       };
     }
 

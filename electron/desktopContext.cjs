@@ -100,6 +100,55 @@ function listLocalDir(dir) {
   }
 }
 
+function resolveEditorProjectFolder(fgTitle) {
+  try {
+    const parts = String(fgTitle || '').split(/\s+-\s+/).map((s) => s.trim()).filter(Boolean);
+    if (parts.length < 2) return null;
+    const withoutIde = parts.filter((p) => !/^(visual studio code|cursor)$/i.test(p));
+    const projectName = withoutIde.length >= 2 ? withoutIde[withoutIde.length - 1] : withoutIde[0];
+    if (!projectName || /[\\/:*?"<>|]/.test(projectName)) return null;
+
+    const home = os.homedir();
+    const candidates = [
+      process.cwd(),
+      path.join(home, 'OneDrive', 'Desktop', 'Projects', projectName),
+      path.join(home, 'Desktop', 'Projects', projectName),
+      path.join(home, 'Projects', projectName),
+      path.join(home, 'OneDrive', 'Desktop', projectName),
+      path.join(home, 'Desktop', projectName),
+      path.join(home, 'Documents', projectName),
+    ];
+    const matchDir = candidates.find((dir) => {
+      try {
+        return dir && path.basename(dir).toLowerCase() === projectName.toLowerCase() && fs.existsSync(dir) && fs.statSync(dir).isDirectory();
+      } catch {
+        return false;
+      }
+    });
+    if (!matchDir) return null;
+    const listed = listLocalDir(matchDir);
+    if (!listed) return null;
+    const notes = [];
+    const pkgPath = path.join(matchDir, 'package.json');
+    if (fs.existsSync(pkgPath)) {
+      try {
+        const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+        notes.push(`package.json: name=${pkg.name || projectName}, version=${pkg.version || 'unknown'}, description=${pkg.description || ''}, scripts=${Object.keys(pkg.scripts || {}).join(', ')}`);
+      } catch {}
+    }
+    const readmePath = path.join(matchDir, 'README.md');
+    if (fs.existsSync(readmePath)) {
+      try {
+        const md = fs.readFileSync(readmePath, 'utf8').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 1500);
+        if (md) notes.push(`README: ${md}`);
+      } catch {}
+    }
+    return notes.length ? { ...listed, projectBrief: notes.join('\n') } : listed;
+  } catch {
+    return null;
+  }
+}
+
 async function getForegroundWindows() {
   const script = writeTemp(
     'floatgpt-fg.ps1',
@@ -466,10 +515,14 @@ async function gatherGlance(opts = {}) {
         if (proc === 'explorer') {
           folder = await getExplorerFolder(fg.hwnd);
           if (!folder) folder = listLocalDir(path.join(os.homedir(), 'Desktop'));
+        } else if (isEditorWindow(fg) || /\bvisual studio code\b|\bcursor\b/.test(title)) {
+          folder = resolveEditorProjectFolder(fg.title);
         }
       } else if (process.platform === 'darwin') {
         if (proc === 'finder' || title.includes('desktop')) {
           folder = await getFinderFolder();
+        } else if (isEditorWindow(fg) || /\bvisual studio code\b|\bcursor\b/.test(title)) {
+          folder = resolveEditorProjectFolder(fg.title);
         }
       }
     }
@@ -583,6 +636,20 @@ async function captureRegion(win, rect) {
   const hidden = privacy.beginCaptureHide();
   try {
     await sleep(140);
+    if (rect?.enforcePrivacy) {
+      try {
+        const fg = process.platform === 'darwin' ? await getForegroundMac() : await getForegroundWindows();
+        if (fg && !isFloatProcess(fg) && (SENSITIVE.test(String(fg.title || '')) || SENSITIVE.test(String(fg.app || '')))) {
+          return {
+            ok: false,
+            redacted: true,
+            error: 'Sensitive window detected (password, bank, OTP, or private browser). Screen capture blocked for privacy.',
+          };
+        }
+      } catch {
+        // Proceed only if foreground inspection itself failed cleanly; renderer still redacts known hints.
+      }
+    }
     const scale = display.scaleFactor || 1;
     let capW = Math.max(1, Math.round(display.size.width * scale));
     let capH = Math.max(1, Math.round(display.size.height * scale));
