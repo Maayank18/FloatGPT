@@ -129,6 +129,76 @@ The packaged installer outputs to `release/` as `FloatGPT Setup 2.3.4.exe`.
 
 ---
 
+## Architecture Overview
+
+FloatGPT separates **UI Surfaces**, **Deterministic & AI Routing**, **Local-First Persistence**, and the **Electron OS Trust Boundary** so desktop shortcuts, screen understanding, and privacy guardrails operate cleanly without cloud lock-in.
+
+```mermaid
+flowchart TB
+  subgraph Surfaces["User Surfaces (Isolated Transcripts)"]
+    Orb["Desktop Orb & Overlays — InkSight · Screen Canvas · FloatDrop · Home"]
+    Play["Playground Studio — Web Companion · Plans · Keys · Guide"]
+  end
+
+  subgraph Core["Local-First Core & Routing"]
+    Store["Zustand + idb-keyval — Local-First State & Flowtion Shelf"]
+    Sync["SyncBridge & SyncMerger — Conflict-Safe Plan & Telemetry Sync"]
+    Fast["FastRouter — Zero-Token OS Apps, Live Time/Weather, Diagnostics"]
+    Orch["AI Orchestrator — Context Compressor · Tool Routing · Guardrails"]
+  end
+
+  subgraph Models["Inference Parity Layer"]
+    Ollama["Local Ollama — qwen2.5-coder:7b (100% Offline)"]
+    Cloud["BYOK Cloud Providers — Gemini · OpenAI · Groq · Anthropic"]
+  end
+
+  subgraph OS["Electron Main Process & Security Boundary"]
+    IPC["Trusted ContextBridge IPC (ipcTrust.cjs)"]
+    Glance["Desktop Glance & Capture — desktopContext.cjs · SENSITIVE Redaction"]
+    Guard["Guardian · Script Firewall · Hands (guardian.cjs · securityGuard · hands.cjs)"]
+  end
+
+  Orb <--> Store
+  Play <--> Sync
+  Store <--> Sync
+  Orb --> Fast
+  Fast -- "Conversational / Vision / Sketch" --> Orch
+  Orch --> Ollama
+  Orch --> Cloud
+  Orb <--> IPC
+  IPC --> Glance
+  IPC --> Guard
+```
+
+### Engineering & Repository Structure
+
+```text
+FloatGPT/
+├── electron/            # Electron main process, IPC trust, desktop Glance, Guardian, Hands, MCP
+├── src/
+│   ├── ai/              # FastRouter, Orchestrator, Ollama & BYOK provider adapters, confidentiality guard
+│   ├── components/      # FloatingAssistant Orb, Home/Plan/Chat/Settings panels, Screen Canvas, InkSight
+│   ├── flowtion/        # Local IndexedDB knowledge shelf (notes, PDF, DOCX search)
+│   ├── briefing/        # PreBrief executive research synthesizer & PDF generator
+│   ├── agents/          # FlowPing WhatsApp scheduler & execution runtime
+│   └── sync/            # SyncBridge & SyncMerger for isolated multi-surface state
+├── playground/client/   # Companion Web Studio (Vite + React + Guide + Download portal)
+└── server.ts            # Express API bridge & SSR/static server
+```
+
+| Layer | Technologies & Patterns |
+| :--- | :--- |
+| **Desktop & Overlays** | Electron 33, Dual-Layer HiDPI Canvas (`perfect-freehand`, `Path2D`), Windows OCR |
+| **Frontend Studio** | React 19, TypeScript, Vite 6, Tailwind CSS 4, Motion (`framer-motion`), Zustand |
+| **Storage & Sync** | IndexedDB (`idb-keyval`) local-first + Firebase Firestore conflict-safe merge (`SyncMerger`) |
+| **AI & Execution** | Ollama (`qwen2.5-coder:7b`), BYOK Multi-Provider Failover, Zero-Token `FastRouter` |
+| **Security & QA** | Main-process `SENSITIVE` window redaction, destructive command firewall, 25 test suites (`npm test`) |
+
+> [!NOTE]
+> **Security & Privacy Invariants:** Orb and Playground transcripts never overwrite each other, sensitive windows (banking, passwords, OTPs, incognito tabs) are redacted during screen capture, and destructive OS commands are intercepted before execution.
+
+---
+
 ## License
 
 FloatGPT is proprietary software. All rights reserved. Designed and developed by **Mayank Garg**.
