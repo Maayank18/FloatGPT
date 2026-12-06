@@ -5,9 +5,24 @@ import { GoogleMark } from '../../../../src/components/GoogleMark';
 
 export const AuthView = ({ initialError = '' }) => {
   const [authMode, setAuthMode] = useState('signin');
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [fieldsUnlocked, setFieldsUnlocked] = useState(false);
   const [authError, setAuthError] = useState(initialError);
   const [authNotice, setAuthNotice] = useState('');
   const [busy, setBusy] = useState(false);
+
+  const unlockFields = () => {
+    if (!fieldsUnlocked) setFieldsUnlocked(true);
+  };
+
+  const switchMode = (nextMode) => {
+    setAuthMode(nextMode);
+    setPassword('');
+    setAuthError('');
+    setAuthNotice('');
+  };
 
   const handleGoogle = async () => {
     setAuthError('');
@@ -26,10 +41,12 @@ export const AuthView = ({ initialError = '' }) => {
     e.preventDefault();
     setAuthError('');
     setAuthNotice('');
-    const data = new FormData(e.currentTarget);
-    const email = String(data.get('email') || '').trim();
-    const password = String(data.get('password') || '');
-    const fullName = String(data.get('name') || '').trim();
+    const trimmedEmail = email.trim();
+    const trimmedName = fullName.trim();
+    if (!trimmedEmail || !password) {
+      setAuthError('Enter both your email address and password.');
+      return;
+    }
     setBusy(true);
     try {
       if (authMode === 'signup') {
@@ -37,10 +54,11 @@ export const AuthView = ({ initialError = '' }) => {
           setAuthError('Use a password of at least 6 characters.');
           return;
         }
-        await signUpWithEmail(email, password, fullName);
+        await signUpWithEmail(trimmedEmail, password, trimmedName);
       } else {
-        await signInWithEmail(email, password);
+        await signInWithEmail(trimmedEmail, password);
       }
+      setPassword('');
     } catch (err) {
       setAuthError(err?.message || 'Sign-in did not finish. Try again.');
     } finally {
@@ -81,14 +99,14 @@ export const AuthView = ({ initialError = '' }) => {
           <div className="flex bg-bg/50 p-1.5 rounded-xl border border-card-border mb-4">
             <button
               type="button"
-              onClick={() => { setAuthMode('signin'); setAuthError(''); setAuthNotice(''); }}
+              onClick={() => switchMode('signin')}
               className={`flex-1 text-[14px] py-2 rounded-lg font-medium transition-all ${authMode === 'signin' ? 'bg-panel text-text-primary shadow-sm' : 'text-text-muted hover:text-text-secondary'}`}
             >
               Sign In
             </button>
             <button
               type="button"
-              onClick={() => { setAuthMode('signup'); setAuthError(''); setAuthNotice(''); }}
+              onClick={() => switchMode('signup')}
               className={`flex-1 text-[14px] py-2 rounded-lg font-medium transition-all ${authMode === 'signup' ? 'bg-panel text-text-primary shadow-sm' : 'text-text-muted hover:text-text-secondary'}`}
             >
               Create Account
@@ -105,17 +123,54 @@ export const AuthView = ({ initialError = '' }) => {
             <div className="h-px flex-1 bg-card-border" />
           </div>
 
-          <form onSubmit={handleLogin} className="space-y-4">
+          <form onSubmit={handleLogin} autoComplete="off" className="space-y-4">
             {authMode === 'signup' && (
               <div>
-                <input name="name" type="text" placeholder="Full Name" autoComplete="name" className="w-full bg-bg/80 border border-card-border rounded-xl px-4 py-2.5 text-[14px] text-text-primary focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent transition-all placeholder:text-text-muted/70" />
+                <input
+                  name="name"
+                  type="text"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  onFocus={unlockFields}
+                  onPointerDown={unlockFields}
+                  readOnly={!fieldsUnlocked}
+                  placeholder="Full Name"
+                  autoComplete="off"
+                  className="w-full bg-bg/80 border border-card-border rounded-xl px-4 py-2.5 text-[14px] text-text-primary focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent transition-all placeholder:text-text-muted/70"
+                />
               </div>
             )}
             <div>
-              <input name="email" type="email" placeholder="Email address" required autoComplete="email" className="w-full bg-bg/80 border border-card-border rounded-xl px-4 py-2.5 text-[14px] text-text-primary focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent transition-all placeholder:text-text-muted/70" />
+              <input
+                name="email"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                onFocus={unlockFields}
+                onPointerDown={unlockFields}
+                readOnly={!fieldsUnlocked}
+                placeholder="Email address"
+                required
+                autoComplete="off"
+                className="w-full bg-bg/80 border border-card-border rounded-xl px-4 py-2.5 text-[14px] text-text-primary focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent transition-all placeholder:text-text-muted/70"
+              />
             </div>
             <div>
-              <input name="password" type="password" placeholder={authMode === 'signup' ? 'Password (min 6 characters)' : 'Password'} required autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'} className="w-full bg-bg/80 border border-card-border rounded-xl px-4 py-2.5 text-[14px] text-text-primary focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent transition-all placeholder:text-text-muted/70" />
+              <input
+                name="password"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                onFocus={unlockFields}
+                onPointerDown={unlockFields}
+                readOnly={!fieldsUnlocked}
+                placeholder={authMode === 'signup' ? 'Password (min 6 characters)' : 'Password'}
+                required
+                autoComplete="new-password"
+                data-lpignore="true"
+                data-1p-ignore="true"
+                className="w-full bg-bg/80 border border-card-border rounded-xl px-4 py-2.5 text-[14px] text-text-primary focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent transition-all placeholder:text-text-muted/70"
+              />
             </div>
             <button type="submit" disabled={busy} className="w-full py-3 mt-4 bg-accent hover:bg-accent-hover disabled:opacity-60 text-white rounded-xl text-[14px] font-medium transition-colors shadow-lg shadow-accent/20">
               {authMode === 'signin' ? 'Sign In to Workspace' : 'Create Account'}

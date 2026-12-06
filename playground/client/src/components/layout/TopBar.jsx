@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { DownloadCloud, BookOpen, LogOut, RefreshCw, Settings, User } from 'lucide-react';
+import { DownloadCloud, BookOpen, LogOut, RefreshCw, Settings } from 'lucide-react';
 import { ModeToggle } from '../../site/ModeToggle';
 import { useSiteMode } from '../../site/siteMode';
 

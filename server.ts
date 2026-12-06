@@ -10,7 +10,10 @@ import { mountAccountRoutes } from "./src/server/accountRoutes";
 import { cleanResearchTopic, searchArxiv } from "./src/chat/researchPapers";
 import { cleanShoppingQuery, comparePrices } from "./src/shopping/priceCompare";
 import { cleanLiveQuery, collectLive } from "./src/live/liveFeed";
-import { readInstallCounts, recordDownload, recordInstall } from "./api/_installStore.mjs";
+import { readInstallCounts, recordDownload, recordInstall, summarizeUserAgent } from "./playground/client/api/_installStore.mjs";
+import { db as accountDb, readAccount } from "./playground/client/api/_account.mjs";
+import { buildAdminOverview, verifyAdminAccount } from "./playground/client/api/_admin.mjs";
+import { ObjectId } from "mongodb";
 
 dotenv.config();
 
@@ -54,8 +57,23 @@ async function startServer() {
 
   if (process.env.MONGODB_URI && process.env.JWT_SECRET) {
     mountAccountRoutes(app);
+    app.get('/api/admin/overview', async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store, private');
+      try {
+        const auth = await verifyAdminAccount(req);
+        if (!auth.ok) {
+          res.status(404).json({ error: 'Not found.' });
+          return;
+        }
+        const days = Number(req.query?.days) || 30;
+        const overview = await buildAdminOverview(days);
+        res.json({ ...overview, admin: auth.admin });
+      } catch {
+        res.status(500).json({ error: 'Could not load admin telemetry.' });
+      }
+    });
   } else {
-    // The installed orb has no project .env. Account calls go to the live site,
+    // The installed orb has no project .env. Account & admin calls go to the live site,
     // which already has the database and Firebase settings.
     const accountOrigin = 'https://floatgpt.vercel.app';
     const forwardAccount = async (req: express.Request, res: express.Response) => {
@@ -81,6 +99,7 @@ async function startServer() {
     };
     app.use('/api/auth', forwardAccount);
     app.use('/api/account', forwardAccount);
+    app.use('/api/admin', forwardAccount);
   }
 
   app.get('/api/stats/installs', async (_req, res) => {
@@ -94,7 +113,32 @@ async function startServer() {
 
   app.post('/api/stats/download', async (req, res) => {
     try {
-      const result = await recordDownload(req.body);
+      const meta: Record<string, string> = {
+        device: summarizeUserAgent(req.headers['user-agent']),
+      };
+      if (process.env.MONGODB_URI && process.env.JWT_SECRET) {
+        const account = readAccount(req);
+        const accountId = account && typeof account === 'object' && typeof account.id === 'string' ? account.id : '';
+        const accountEmail = account && typeof account === 'object' && typeof account.email === 'string' ? account.email : '';
+        if (accountId) {
+          try {
+            const database = await accountDb();
+            const doc = await database.collection('users').findOne(
+              { _id: new ObjectId(accountId) },
+              { projection: { email: 1, name: 1 } },
+            );
+            if (doc) {
+              meta.userId = accountId;
+              if (typeof doc.email === 'string' && doc.email) meta.userEmail = doc.email;
+              if (typeof doc.name === 'string' && doc.name) meta.userName = doc.name;
+            }
+          } catch {
+            meta.userId = accountId;
+            if (accountEmail) meta.userEmail = accountEmail;
+          }
+        }
+      }
+      const result = await recordDownload(req.body, meta);
       res.setHeader('Cache-Control', 'no-store');
       if (result.status) {
         res.status(result.status).json({ error: result.error });

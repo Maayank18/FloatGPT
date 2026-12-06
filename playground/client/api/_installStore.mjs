@@ -40,7 +40,31 @@ export function cleanInstall(body) {
   const raw = String(body?.platform || 'win').toLowerCase();
   const platform = raw === 'mac' || raw === 'darwin' ? 'mac' : raw === 'linux' ? 'linux' : 'win';
   const version = String(body?.version || '').replace(/[^\w.-]/g, '').slice(0, 32);
-  return { installId, platform, version };
+  const rawMode = String(body?.mode || 'packaged').toLowerCase();
+  const mode = rawMode === 'source' ? 'source' : rawMode === 'web' ? 'web' : 'packaged';
+  return { installId, platform, version, mode };
+}
+
+export function summarizeUserAgent(uaRaw) {
+  const ua = String(uaRaw || '');
+  if (!ua) return 'Unknown';
+  const os = /Windows/i.test(ua)
+    ? 'Windows'
+    : /Macintosh|Mac OS/i.test(ua)
+      ? 'macOS'
+      : /Linux/i.test(ua)
+        ? 'Linux'
+        : 'Desktop';
+  const browser = /Edg\//i.test(ua)
+    ? 'Edge'
+    : /Chrome\//i.test(ua)
+      ? 'Chrome'
+      : /Firefox\//i.test(ua)
+        ? 'Firefox'
+        : /Safari\//i.test(ua)
+          ? 'Safari'
+          : 'Browser';
+  return `${os} · ${browser}`;
 }
 
 export function readBody(req) {
@@ -58,7 +82,7 @@ export function readBody(req) {
 // 27 Windows installer files were already downloaded from GitHub.
 // 2 more people clicked Download before this route existed on the site.
 // The public Windows number is this baseline plus each later click.
-const PREVIOUS_DOWNLOADS = { win: 29, mac: 4, linux: 0 };
+export const PREVIOUS_DOWNLOADS = { win: 29, mac: 4, linux: 0 };
 
 export function combineCounts(installBy = {}, downloadBy = {}) {
   const installsWin = installBy.win || 0;
@@ -101,23 +125,49 @@ export async function recordInstall(body) {
   const row = cleanInstall(body);
   if (!row) return { status: 400, error: 'That install id is not valid.' };
   const collection = await installs();
+  const now = new Date();
   const result = await collection.updateOne(
     { installId: row.installId },
-    { $setOnInsert: { installId: row.installId, platform: row.platform, version: row.version, kind: 'install', createdAt: new Date() } },
-    { upsert: true }
+    {
+      $setOnInsert: {
+        installId: row.installId,
+        kind: 'install',
+        createdAt: now,
+      },
+      $set: {
+        platform: row.platform,
+        version: row.version,
+        mode: row.mode,
+        lastSeenAt: now,
+      },
+      $inc: { launches: 1 },
+    },
+    { upsert: true },
   );
   const counts = await readInstallCounts();
   return { ok: true, counted: result.upsertedCount === 1, kind: 'install', ...counts };
 }
 
-export async function recordDownload(body) {
+export async function recordDownload(body, meta = {}) {
   const row = cleanInstall({ ...body, installId: body?.downloadId || body?.installId });
   if (!row) return { status: 400, error: 'That download id is not valid.' };
   const collection = await downloads();
+  const now = new Date();
+  const doc = {
+    downloadId: row.installId,
+    platform: row.platform,
+    version: row.version,
+    kind: 'download',
+    createdAt: now,
+    ...(meta.userId ? { userId: String(meta.userId).slice(0, 64) } : {}),
+    ...(meta.userEmail ? { userEmail: String(meta.userEmail).toLowerCase().slice(0, 120) } : {}),
+    ...(meta.userName ? { userName: String(meta.userName).slice(0, 80) } : {}),
+    ...(meta.device ? { device: String(meta.device).slice(0, 48) } : {}),
+  };
   const result = await collection.updateOne(
     { downloadId: row.installId },
-    { $setOnInsert: { downloadId: row.installId, platform: row.platform, version: row.version, kind: 'download', createdAt: new Date() } },
-    { upsert: true }
+    { $setOnInsert: doc },
+    { upsert: true },
   );
   const counts = await readInstallCounts();
   return { ok: true, counted: result.upsertedCount === 1, kind: 'download', ...counts };

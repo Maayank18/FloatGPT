@@ -614,14 +614,18 @@ if (process.platform === 'linux') {
 const INSTALL_STATS_URL = process.env.FLOATGPT_STATS_URL || 'https://floatgpt.vercel.app/api/stats/install';
 
 function reportInstallOnce() {
-  if (!app.isPackaged) return;
+  if (process.env.FLOATGPT_NO_TELEMETRY === '1') return;
   const file = path.join(app.getPath('userData'), 'install-report.json');
   let record = {};
   try { record = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
-  if (record.reported) return;
   const installId = record.installId || crypto.randomUUID();
+  const mode = app.isPackaged ? 'packaged' : 'source';
+  const today = new Date().toISOString().slice(0, 10);
+  if (record.reported && record.lastDay === today && record.lastVersion === app.getVersion() && record.lastMode === mode) {
+    return;
+  }
   const platform = process.platform === 'darwin' ? 'mac' : process.platform === 'linux' ? 'linux' : 'win';
-  const body = JSON.stringify({ installId, platform, version: app.getVersion() });
+  const body = JSON.stringify({ installId, platform, version: app.getVersion(), mode });
   fetch(INSTALL_STATS_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -630,7 +634,16 @@ function reportInstallOnce() {
   }).then(async (response) => {
     if (!response.ok) return;
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify({ installId, reported: true }));
+    fs.writeFileSync(
+      file,
+      JSON.stringify({
+        installId,
+        reported: true,
+        lastDay: today,
+        lastVersion: app.getVersion(),
+        lastMode: mode,
+      }),
+    );
   }).catch(() => {});
   if (!record.installId) {
     try {

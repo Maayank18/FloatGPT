@@ -239,20 +239,22 @@ export function mountAccountRoutes(app: Express) {
       await users.createIndex({ email: 1 }, { unique: true });
       const existing = await users.findOne<{ _id: ObjectId; email: string; name?: string }>({ email });
       if (existing) {
-        if (name && !existing.name) {
-          await users.updateOne({ _id: existing._id }, { $set: { name, provider: 'google' } });
-        }
+        const patch: Record<string, unknown> = { provider: 'google', lastLoginAt: new Date() };
+        if (name && !existing.name) patch.name = name;
+        await users.updateOne({ _id: existing._id }, { $set: patch });
         const user = publicUser({ ...existing, name: existing.name || name });
         res.json({ token: signToken(user), user });
         return;
       }
+      const now = new Date();
       const passwordHash = await bcrypt.hash(randomUUID(), 12);
       const inserted = await users.insertOne({
         email,
         name,
         passwordHash,
         provider: 'google',
-        createdAt: new Date(),
+        createdAt: now,
+        lastLoginAt: now,
       });
       const user = publicUser({ _id: inserted.insertedId, email, name });
       res.status(201).json({ token: signToken(user), user });
@@ -277,6 +279,7 @@ export function mountAccountRoutes(app: Express) {
         res.status(401).json({ error: 'That email and password did not match.' });
         return;
       }
+      await database.collection(USERS).updateOne({ _id: doc._id }, { $set: { lastLoginAt: new Date() } }).catch(() => {});
       const user = publicUser(doc);
       res.json({ token: signToken(user), user });
     } catch (err: unknown) {

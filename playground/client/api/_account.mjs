@@ -218,12 +218,15 @@ export async function loginWithFirebase(body) {
   await users.createIndex({ email: 1 }, { unique: true });
   const existing = await users.findOne({ email });
   if (existing) {
-    if (name && !existing.name) await users.updateOne({ _id: existing._id }, { $set: { name, provider: 'google' } });
+    const patch = { provider: 'google', lastLoginAt: new Date() };
+    if (name && !existing.name) patch.name = name;
+    await users.updateOne({ _id: existing._id }, { $set: patch });
     const user = publicUser({ ...existing, name: existing.name || name });
     return { status: 200, token: signToken(user), user };
   }
+  const now = new Date();
   const passwordHash = await bcrypt.hash(randomUUID(), 12);
-  const inserted = await users.insertOne({ email, name, passwordHash, provider: 'google', createdAt: new Date() });
+  const inserted = await users.insertOne({ email, name, passwordHash, provider: 'google', createdAt: now, lastLoginAt: now });
   const user = publicUser({ _id: inserted.insertedId, email, name });
   return { status: 201, token: signToken(user), user };
 }
@@ -240,6 +243,7 @@ export async function login(body) {
   if (!doc || !matches) {
     return { status: 401, error: 'That email and password did not match.' };
   }
+  await database.collection(USERS).updateOne({ _id: doc._id }, { $set: { lastLoginAt: new Date() } }).catch(() => {});
   const user = publicUser(doc);
   return { status: 200, token: signToken(user), user };
 }

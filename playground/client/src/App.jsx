@@ -12,6 +12,8 @@ import { ApiKeysView } from './views/ApiKeysView';
 import { applyPlaygroundVault } from './lib/playgroundVault';
 import { DownloadView } from './views/DownloadView';
 import { ManualView } from './views/ManualView';
+import { AdminDashboardView, isAdminUser } from './views/AdminDashboardView';
+import { NotFound404View } from './views/NotFound404View';
 import { UpdateNotifier } from './components/UpdateNotifier';
 
 // Import Layout Components
@@ -94,8 +96,11 @@ const normalizeGlobalState = (raw) => {
   };
 };
 
+const isAdminUrlPath = () =>
+  typeof window !== 'undefined' && window.location.pathname.replace(/\/+$/, '') === '/admin';
+
 function App() {
-  const [activeMenu, setActiveMenu] = useState('download');
+  const [activeMenu, setActiveMenu] = useState(() => (isAdminUrlPath() ? 'admin' : 'download'));
   const [isRightPanelOpen, setIsRightPanelOpen] = useState(false);
   const [isLeftPanelOpen, setIsLeftPanelOpen] = useState(true);
   
@@ -135,6 +140,14 @@ function App() {
       setIsRightPanelOpen(globalState.uiState.isRightPanelOpen);
     }
   }, [globalState?.sessionId]);
+
+  React.useEffect(() => {
+    const onPop = () => {
+      setActiveMenu(isAdminUrlPath() ? 'admin' : 'download');
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
 
   React.useEffect(() => {
     let live = true;
@@ -188,8 +201,23 @@ function App() {
   }, [user, globalState]);
 
 
+  const navigateMenu = (next) => {
+    setActiveMenu(next);
+    if (typeof window !== 'undefined' && window.history?.pushState) {
+      const targetPath = next === 'admin' ? '/admin' : '/';
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState({}, '', targetPath);
+      }
+    }
+  };
+
   if (isAuthLoading) {
     return <div className="h-screen w-full bg-bg flex items-center justify-center text-text-muted">Loading...</div>;
+  }
+
+  // Unidentified or non-owner visitors on /admin see a stealth 404 page with zero admin leak.
+  if (isAdminUrlPath() && (!user || !isAdminUser(user))) {
+    return <NotFound404View onGoHome={() => navigateMenu('download')} />;
   }
 
   if (!user) {
@@ -208,12 +236,21 @@ function App() {
   // Helper to render the active view
   const renderMainContent = () => {
     switch (activeMenu) {
+      case 'admin':
+        return isAdminUser(user) ? (
+          <AdminDashboardView
+            user={user}
+            onBack={() => navigateMenu('download')}
+          />
+        ) : (
+          <NotFound404View onGoHome={() => navigateMenu('download')} />
+        );
       case 'manual':
       case 'docs':
         return (
           <ManualView
-            onOpenDownload={() => setActiveMenu('download')}
-            onOpenKeys={() => setActiveMenu('keys')}
+            onOpenDownload={() => navigateMenu('download')}
+            onOpenKeys={() => navigateMenu('keys')}
           />
         );
       case 'keys':
@@ -243,8 +280,8 @@ function App() {
       default:
         return (
           <DownloadView
-            onOpenGuide={() => setActiveMenu('manual')}
-            onOpenKeys={() => setActiveMenu('keys')}
+            onOpenGuide={() => navigateMenu('manual')}
+            onOpenKeys={() => navigateMenu('keys')}
           />
         );
     }
@@ -254,6 +291,9 @@ function App() {
     logoutAccount().then(() => {
       setUser(null);
       setGlobalState(null);
+      if (isAdminUrlPath()) {
+        navigateMenu('download');
+      }
     });
   };
 
@@ -270,10 +310,10 @@ function App() {
         ) : null
       }
     >
-      <UpdateNotifier onUpdateClick={() => setActiveMenu('download')} />
+      <UpdateNotifier onUpdateClick={() => navigateMenu('download')} />
       <TopBar 
         activeMenu={activeMenu}
-        setActiveMenu={setActiveMenu}
+        setActiveMenu={navigateMenu}
         user={user}
         onSignOut={handleSignOut}
       />

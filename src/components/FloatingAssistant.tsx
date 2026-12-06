@@ -1638,14 +1638,17 @@ export function FloatingAssistant({
             <div className="h-px flex-1 bg-white/10" />
           </div>
 
-          <form onSubmit={handleLogin} className="space-y-2.5">
+          <form onSubmit={handleLogin} autoComplete="off" className="space-y-2.5">
             {authMode === 'signup' && (
               <div>
                 <input 
                   name="name"
                   type="text" 
                   placeholder="Full Name (optional)" 
-                  autoComplete="name"
+                  autoComplete="off"
+                  readOnly
+                  onFocus={(e) => e.currentTarget.removeAttribute('readonly')}
+                  onPointerDown={(e) => e.currentTarget.removeAttribute('readonly')}
                   className="w-full bg-black/40 border border-white/10 rounded-xl px-3.5 py-2 text-[13px] text-white focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all placeholder:text-gray-500/70" 
                 />
               </div>
@@ -1656,7 +1659,10 @@ export function FloatingAssistant({
                 type="email" 
                 placeholder="Email address" 
                 required 
-                autoComplete="email" 
+                autoComplete="off"
+                readOnly
+                onFocus={(e) => e.currentTarget.removeAttribute('readonly')}
+                onPointerDown={(e) => e.currentTarget.removeAttribute('readonly')}
                 className="w-full bg-black/40 border border-white/10 rounded-xl px-3.5 py-2 text-[13px] text-white focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all placeholder:text-gray-500/70" 
               />
             </div>
@@ -1666,7 +1672,12 @@ export function FloatingAssistant({
                 type="password" 
                 placeholder={authMode === 'signup' ? 'Password (min 6 characters)' : 'Password'} 
                 required 
-                autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'} 
+                autoComplete="new-password"
+                data-lpignore="true"
+                data-1p-ignore="true"
+                readOnly
+                onFocus={(e) => e.currentTarget.removeAttribute('readonly')}
+                onPointerDown={(e) => e.currentTarget.removeAttribute('readonly')}
                 className="w-full bg-black/40 border border-white/10 rounded-xl px-3.5 py-2 text-[13px] text-white focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all placeholder:text-gray-500/70" 
               />
             </div>

@@ -75,15 +75,33 @@ async function accountRequest(path: string, options: RequestInit = {}) {
   headers.set('Content-Type', 'application/json');
   const current = token();
   if (current) headers.set('Authorization', `Bearer ${current}`);
-  let response: Response;
-  try {
-    response = await fetch(path, { ...options, headers });
-  } catch {
+  const method = (options.method || 'GET').toUpperCase();
+  const maxAttempts = method === 'GET' ? 3 : 2;
+  let response: Response | null = null;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    try {
+      response = await fetch(path, { ...options, headers });
+      if ((response.status === 502 || response.status === 503 || response.status === 504) && attempt + 1 < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 450 * (attempt + 1)));
+        continue;
+      }
+      break;
+    } catch {
+      if (attempt + 1 < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 450 * (attempt + 1)));
+        continue;
+      }
+      throw new AccountRequestError('The account service is not reachable.', 0);
+    }
+  }
+
+  if (!response) {
     throw new AccountRequestError('The account service is not reachable.', 0);
   }
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
-    if ((response.status === 502 || response.status === 504) && !body?.error) {
+    if ((response.status === 502 || response.status === 503 || response.status === 504) && !body?.error) {
       throw new AccountRequestError('Local account server (port 3000) is not running. Start the app with npm run dev.', response.status);
     }
     throw new AccountRequestError(body?.error || 'Sign-in did not finish. Try again.', response.status);

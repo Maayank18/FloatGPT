@@ -168,9 +168,12 @@ export const DownloadView = ({ onOpenGuide, onOpenKeys }) => {
 
     const save = async () => {
       try {
+        const headers = { 'Content-Type': 'application/json' };
+        const authToken = localStorage.getItem('floatgpt_account_token');
+        if (authToken) headers.Authorization = `Bearer ${authToken}`;
         const logged = await fetch('/api/stats/download', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({ downloadId: window.crypto.randomUUID(), platform: os, version: release.version }),
         });
         if (logged.ok) applyCounts(await logged.json());
