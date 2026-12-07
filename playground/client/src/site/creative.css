@@ -198,8 +198,8 @@ header .sticker {
 }
 
 .creative-auth {
-  min-height: 100vh;
-  background: #f3eee2;
+  min-height: 100dvh;
+  background-color: #f3eee2;
   color: #141414;
 }
 
