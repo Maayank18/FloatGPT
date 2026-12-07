@@ -181,11 +181,14 @@ export async function signup(body) {
   await users.createIndex({ email: 1 }, { unique: true });
   const passwordHash = await bcrypt.hash(password, 12);
   try {
+    const now = new Date();
     const inserted = await users.insertOne({
       email,
       name,
       passwordHash,
-      createdAt: new Date(),
+      provider: 'email',
+      createdAt: now,
+      lastLoginAt: now,
     });
     const user = publicUser({ _id: inserted.insertedId, email, name });
     return { status: 201, token: signToken(user), user };

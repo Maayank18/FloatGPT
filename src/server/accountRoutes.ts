@@ -189,11 +189,14 @@ export function mountAccountRoutes(app: Express) {
       const users = database.collection(USERS);
       await users.createIndex({ email: 1 }, { unique: true });
       const passwordHash = await bcrypt.hash(password, 12);
+      const now = new Date();
       const inserted = await users.insertOne({
         email,
         name,
         passwordHash,
-        createdAt: new Date(),
+        provider: 'email',
+        createdAt: now,
+        lastLoginAt: now,
       });
       const user = publicUser({ _id: inserted.insertedId, email, name });
       res.status(201).json({ token: signToken(user), user });

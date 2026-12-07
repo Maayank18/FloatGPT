@@ -8,9 +8,9 @@ const SiteModeContext = createContext(null);
 const readMode = () => {
   try {
     const saved = localStorage.getItem(KEY);
-    return MODES.includes(saved) ? saved : 'boring';
+    return MODES.includes(saved) ? saved : 'creative';
   } catch {
-    return 'boring';
+    return 'creative';
   }
 };
 
@@ -37,7 +37,7 @@ export const SiteModeProvider = ({ children }) => {
 
   useEffect(() => {
     if (!MODES.includes(mode)) {
-      setModeState('boring');
+      setModeState('creative');
       return;
     }
     modeRef.current = mode;
