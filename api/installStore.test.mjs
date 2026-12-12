@@ -14,8 +14,8 @@ assert.equal(combineCounts({ win: 5 }, {}).win, 29, 'opening the app does not ch
 // Telemetry enrichment checks
 assert.equal(summarizeUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0.0.0 Edg/130.0.0.0'), 'Windows · Edge');
 assert.equal(summarizeUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15'), 'macOS · Safari');
-assert.equal(cleanInstall({ installId: 'abcd1234-ef56-7890', platform: 'win', version: '2.3.4', mode: 'source' })?.mode, 'source');
-assert.equal(cleanInstall({ installId: 'abcd1234-ef56-7890', platform: 'win', version: '2.3.4', mode: 'evil' })?.mode, 'packaged');
+assert.equal(cleanInstall({ installId: 'abcd1234-ef56-7890', platform: 'win', version: '2.3.5', mode: 'source' })?.mode, 'source');
+assert.equal(cleanInstall({ installId: 'abcd1234-ef56-7890', platform: 'win', version: '2.3.5', mode: 'evil' })?.mode, 'packaged');
 
 // Admin email authorization checks
 assert.equal(ADMIN_EMAIL, 'gargmayank1805@gmail.com');

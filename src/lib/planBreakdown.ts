@@ -1,4 +1,5 @@
 import type { PlanStep } from './planFromRequest';
+import { parseRelativeDeadline, stripRelativeTimePhrases } from './relativeTime';
 
 export type BrokenPlan = {
   title: string;
@@ -49,6 +50,8 @@ function applyClock(when: Date, text: string, defaultTonight = false): void {
 }
 
 function dateIn(text: string, now: Date): { at: number; label: string } | null {
+  const relative = parseRelativeDeadline(text, now);
+  if (relative) return relative;
   const match = text.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s+(january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|sept|sep|october|oct|november|nov|december|dec)(?:\s+(\d{4}))?\b/i)
     || text.match(/\b(january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|sept|sep|october|oct|november|nov|december|dec)\s+(\d{1,2})(?:st|nd|rd|th)?(?:\s+(\d{4}))?\b/i);
   if (match) {
@@ -122,14 +125,14 @@ function stamp(steps: PlanStep[], deadlineAt?: number): PlanStep[] {
 }
 
 function named(text: string, label: string): string {
-  const who = text.match(new RegExp(`\\b${label}\\s+with\\s+([a-z][a-z .'-]{1,40})`, 'i'));
+  const who = text.match(new RegExp(`\\b${label}\\s+with\\s+([a-z0-9][a-z0-9 .'-]{1,60})`, 'i'));
   if (!who) return pretty(label);
-  const name = who[1].replace(/\b(tomorrow|today|tonight|please|on|at)\b.*$/i, '').trim();
+  const name = stripRelativeTimePhrases(who[1]).replace(/\b(tomorrow|today|tonight|please|on|at)\b.*$/i, '').trim();
   return name ? `${pretty(label)} with ${pretty(name)}` : pretty(label);
 }
 
 function generalTitle(text: string): string {
-  const cleaned = text
+  const cleaned = stripRelativeTimePhrases(text)
     .replace(/\b(if i (?:get|got) selected|if got selected|i have|i've got|i need to|i want to|gotta|gotch|please|so that|so)\b/gi, ' ')
     .replace(/\b(?:on the|on|by)\s+\d{1,2}(?:st|nd|rd|th)?\s+[a-z]+\b/gi, ' ')
     .replace(/\b(?:by|on|this|next)\s+(?:monday|mon|tuesday|tues|tue|wednesday|wed|thursday|thurs|thu|friday|fri|saturday|sat|sunday|sun)\b/gi, ' ')

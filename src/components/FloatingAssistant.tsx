@@ -32,7 +32,9 @@ import { tryFastRoute } from '../ai/fastRouter';
 import { resolveCommandIntent, executeRoutedCommand } from '../agent/flowRouter';
 import { DROP_CARD_GAP, DROP_CARD_H, DROP_CARD_W, DropAction, DropItem, dropBriefPrompt, dropCardSide, itemFromTransfer, planFromDrop, presentBrief } from '../orb/floatDrop';
 import { addFile, addNote, kindForFile } from '../flowtion/shelf';
-import { mergePlanDraft } from '../lib/planFromRequest';
+import { mergePlanDraft, planFromRequest } from '../lib/planFromRequest';
+import { autoPlanIntent } from '../ai/router';
+import { normalizeAddedTasks } from '../lib/relativeTime';
 import { readPdf } from '../rag/parsePdf';
 import { replyForHands } from '../lib/runHands';
 import { isModelSlash } from '../chat/commandRouter';
@@ -469,6 +471,8 @@ export function FloatingAssistant({
   const dragOffset = useRef({ x: 0, y: 0 });
   const fullscreenOrbDragRef = useRef<{ startX: number; startY: number; origOrbX: number; origOrbY: number } | null>(null);
   const hasMoved = useRef(false);
+  const pointerDownAtRef = useRef(0);
+  const dragStartScreenRef = useRef({ x: 0, y: 0 });
 
   const [isResizing, setIsResizing] = useState(false);
   const [electronLayout, setElectronLayout] = useState({
@@ -536,7 +540,8 @@ export function FloatingAssistant({
   const [isViolatingFocus, setIsViolatingFocus] = useState(false);
   const [dismissedCloudKey, setDismissedCloudKey] = useState<string | null>(null);
   const cloudAnchor = useRef(false);
-  const showCloud = !!statusCloud && !isOpen && dismissedCloudKey !== `${statusCloud.taskId}:${statusCloud.band}`;
+  const cloudDismissKey = statusCloud ? `${statusCloud.taskId}:${statusCloud.band}:${statusCloud.stage || ''}` : null;
+  const showCloud = !!statusCloud && !isOpen && dismissedCloudKey !== cloudDismissKey;
 
   useEffect(() => {
     const api = window.electronAPI?.beside;
@@ -559,14 +564,14 @@ export function FloatingAssistant({
     void openPanelRef.current('home');
   };
   const dismissCloud = () => {
-    if (!statusCloud) return;
-    setDismissedCloudKey(`${statusCloud.taskId}:${statusCloud.band}`);
+    if (!cloudDismissKey) return;
+    setDismissedCloudKey(cloudDismissKey);
   };
 
   useEffect(() => {
     if (!showCloud || !isElectronEnv || !window.electronAPI?.forceShow) return;
     window.electronAPI.forceShow();
-  }, [showCloud, statusCloud?.taskId, statusCloud?.band, isElectronEnv]);
+  }, [showCloud, statusCloud?.taskId, statusCloud?.band, statusCloud?.stage, isElectronEnv]);
 
   useEffect(() => {
     if (!isElectronEnv || statusCloud?.band !== 'EMERGENCY' || !showCloud) return;
@@ -574,7 +579,7 @@ export function FloatingAssistant({
     pull();
     const id = window.setInterval(pull, 20000);
     return () => window.clearInterval(id);
-  }, [statusCloud?.band, showCloud, isElectronEnv]);
+  }, [statusCloud?.band, statusCloud?.stage, showCloud, isElectronEnv]);
 
   useEffect(() => {
     if (!isElectronEnv || !window.electronAPI) return;
@@ -602,7 +607,7 @@ export function FloatingAssistant({
         window.electronAPI.forceShow();
       }
     }
-  }, [isElectronEnv, guardianStatus, isViolatingFocus]);
+  }, [isElectronEnv, guardianStatus, statusCloud?.stage, isViolatingFocus]);
   useEffect(() => {
     const handleResize = () => {
       setWindowBounds({ width: window.innerWidth, height: window.innerHeight });
@@ -763,7 +768,19 @@ export function FloatingAssistant({
       }
 
       // 3. Fallback: Standard AI Generation
+      const planOnly = store.state.settings?.aiConfig?.isPlanMode === true;
+      const wantsAutoPlan = !planOnly && store.state.settings?.features?.autoPlanSync !== false && autoPlanIntent(prompt) !== null;
+      const shouldPlan = planOnly || wantsAutoPlan;
       const data = await generateAIResponse(store.state, prompt);
+      const userTurns = [...(store.state.messages || []), userMsg]
+        .filter((m) => m.role === 'user')
+        .map((m) => m.content);
+      const modelTasks: Task[] = Array.isArray(data.newTasks) ? data.newTasks : [];
+      const draft = shouldPlan && modelTasks.length === 0 ? planFromRequest(userTurns) : null;
+      const draftIds = draft
+        ? { goalId: store.generateId(), projectId: store.generateId(), taskIds: draft.steps.map(() => store.generateId()) }
+        : null;
+      if (draft) data.message = draft.message;
       const asstId = store.generateId();
       const asstMsg: Message = {
         id: asstId,
@@ -771,10 +788,28 @@ export function FloatingAssistant({
         content: data.message,
         timestamp: Date.now()
       };
-      store.setState(prev => ({
-        ...prev,
-        messages: [...prev.messages, asstMsg]
-      }));
+      store.setState(prev => {
+        let nextState: AppState = {
+          ...prev,
+          messages: [...prev.messages, asstMsg]
+        };
+        if (draft && draftIds) {
+          const placed = mergePlanDraft(nextState, draft, draftIds);
+          nextState = { ...nextState, goals: placed.goals, projects: placed.projects, tasks: placed.tasks };
+        } else if (modelTasks.length > 0) {
+          const existingIds = new Set((prev.tasks || []).map((t) => t.id));
+          const newGoals = (data.newGoals || []).filter((g: any) => !(prev.goals || []).some((old) => old.id === g.id));
+          const newProjects = (data.newProjects || []).filter((p: any) => !(prev.projects || []).some((old) => old.id === p.id));
+          const newTasks = normalizeAddedTasks(modelTasks, existingIds, prompt);
+          nextState = {
+            ...nextState,
+            goals: [...(prev.goals || []), ...newGoals],
+            projects: [...(prev.projects || []), ...newProjects],
+            tasks: [...(prev.tasks || []), ...newTasks],
+          };
+        }
+        return nextState;
+      });
 
       sayAloud(data.message);
     } catch (err: any) {
@@ -1188,11 +1223,43 @@ export function FloatingAssistant({
           ));
           return;
         } else if (showCloud) {
-           targetW = 240;
-           targetH = 208;
-           if (electronLayout.panelDir === 'left') newOrbX = targetW - ORB_SIZE - ORB_PAD;
-           else newOrbX = ORB_PAD;
-           newOrbY = targetH - ORB_SIZE - ORB_PAD;
+          const api = window.electronAPI;
+          if (api?.getWindowPosition && api?.setCallBounds) {
+            const pos = await api.getWindowPosition();
+            const display = api.getNearestDisplay
+              ? await api.getNearestDisplay()
+              : { workArea: { x: 0, y: 0, width: window.screen.width, height: window.screen.height } };
+            if (cancelled || isOpenRef.current) return;
+            const area = display.workArea;
+            const scrX = area.x ?? 0;
+            const scrY = area.y ?? 0;
+            const scrW = area.width;
+            const scrH = area.height;
+            const layout = layoutRef.current;
+            const orbScreenX = pos.x + layout.orbX;
+            const orbScreenY = pos.y + layout.orbY;
+            const cloudOnLeft = orbScreenX + ORB_SIZE / 2 > scrX + scrW / 2;
+            const cloudBelow = orbScreenY - scrY < 180;
+            targetW = 276;
+            targetH = 248;
+            const idealOrbX = cloudOnLeft ? targetW - ORB_SIZE - ORB_PAD : ORB_PAD;
+            const idealOrbY = cloudBelow ? ORB_PAD : targetH - ORB_SIZE - ORB_PAD;
+            const winX = Math.max(scrX, Math.min(Math.round(orbScreenX - idealOrbX), scrX + scrW - targetW));
+            const winY = Math.max(scrY, Math.min(Math.round(orbScreenY - idealOrbY), scrY + scrH - targetH));
+            newOrbX = Math.max(ORB_PAD, Math.min(Math.round(orbScreenX - winX), targetW - ORB_SIZE - ORB_PAD));
+            newOrbY = Math.max(ORB_PAD, Math.min(Math.round(orbScreenY - winY), targetH - ORB_SIZE - ORB_PAD));
+            await api.setCallBounds({ x: winX, y: winY, width: targetW, height: targetH });
+            if (cancelled || isOpenRef.current) return;
+            cloudAnchor.current = !cloudBelow;
+            setElectronLayout(prev => ({
+              ...prev,
+              orbX: newOrbX,
+              orbY: newOrbY,
+              panelDir: cloudOnLeft ? 'left' : 'right',
+              panelOnTop: !cloudBelow,
+            }));
+            return;
+          }
         }
 
         if (cancelled || isOpenRef.current) return;
@@ -1291,6 +1358,8 @@ export function FloatingAssistant({
     
     isDraggingWin.current = true;
     hasMoved.current = false;
+    pointerDownAtRef.current = Date.now();
+    dragStartScreenRef.current = { x: e.screenX, y: e.screenY };
     if (callOpen && !isOpenRef.current) callDragRef.current = true;
 
     if (canvasActive && !isOpenRef.current) {
@@ -1322,7 +1391,9 @@ export function FloatingAssistant({
       setElectronLayout((prev) => (prev.orbX === nextX && prev.orbY === nextY ? prev : { ...prev, orbX: nextX, orbY: nextY }));
       return;
     }
-    hasMoved.current = true;
+    if (Math.hypot(e.screenX - dragStartScreenRef.current.x, e.screenY - dragStartScreenRef.current.y) >= 4) {
+      hasMoved.current = true;
+    }
     const api = window.electronAPI;
     if (!api) return;
     
@@ -1331,7 +1402,9 @@ export function FloatingAssistant({
       ? callFrame(callSizeRef.current)
       : bareOrb
         ? { width: COLLAPSED_SIZE, height: COLLAPSED_SIZE }
-        : undefined;
+        : (!isOpenRef.current && showCloud && !canvasActive && !dropOpen && !orbMenuRef.current && !pencilOpenRef.current)
+          ? { width: 276, height: 248 }
+          : undefined;
     api.setWindowPosition(
       e.screenX - dragOffset.current.x,
       e.screenY - dragOffset.current.y,
@@ -1350,7 +1423,7 @@ export function FloatingAssistant({
 
     if (fullscreenOrbDragRef.current) {
       fullscreenOrbDragRef.current = null;
-      if (!hasMoved.current) {
+      if (!hasMoved.current && Date.now() - pointerDownAtRef.current < 350) {
         if (suppressClick.current) {
           suppressClick.current = false;
           return;
@@ -1368,11 +1441,15 @@ export function FloatingAssistant({
     
     if (callDragRef.current) {
       callDragRef.current = false;
-      if (!hasMoved.current) handleElectronClick();
+      if (!hasMoved.current && Date.now() - pointerDownAtRef.current < 350) handleElectronClick();
       else void lockCallFrame();
       return;
     }
     if (!hasMoved.current) {
+      if (Date.now() - pointerDownAtRef.current >= 350) {
+        suppressClick.current = false;
+        return;
+      }
       if (suppressClick.current) {
         suppressClick.current = false;
         return;
@@ -1515,12 +1592,14 @@ export function FloatingAssistant({
   const relativeLeft = clampedAbsLeft - orbX;
 
   // Guardian Visuals
+  const safeOrbScale = Number.isFinite(orbScale) && orbScale > 0 ? orbScale : 1;
+
   const getGuardianStyles = () => {
     switch (guardianStatus) {
-      case 'EMERGENCY': return 'bg-danger/20 border-danger shadow-[0_0_20px_var(--color-danger)] animate-pulse scale-105';
-      case 'OVERDUE': return 'bg-danger/10 border-danger/50 shadow-[0_0_10px_rgba(239,68,68,0.2)]';
-      case 'CRITICAL': return 'bg-danger/10 border-danger/60 shadow-[0_0_15px_rgba(239,68,68,0.4)] transition-all duration-[2000ms] ease-in-out glow-pulse-fast';
-      case 'WARNING': return 'bg-warning/10 border-warning/60 shadow-[0_0_15px_rgba(245,158,11,0.3)] transition-all duration-[3000ms] ease-in-out glow-pulse';
+      case 'EMERGENCY': return 'bg-red-700 border-red-300/90 shadow-[0_0_22px_rgba(220,38,38,0.75)]';
+      case 'OVERDUE':
+      case 'CRITICAL': return 'bg-red-700/90 border-red-300/80 shadow-[0_0_16px_rgba(220,38,38,0.55)]';
+      case 'WARNING': return 'bg-amber-600/90 border-amber-300/85 shadow-[0_0_14px_rgba(217,119,6,0.45)]';
       case 'WATCH':
       case 'SAFE':
       default: return 'bg-panel border-card-border hover:border-accent/50';
@@ -1532,16 +1611,66 @@ export function FloatingAssistant({
     switch (guardianStatus) {
       case 'EMERGENCY':
       case 'OVERDUE':
-      case 'CRITICAL': return 'text-danger';
-      case 'WARNING': return 'text-warning';
+      case 'CRITICAL':
+      case 'WARNING':
+        return 'text-white';
       case 'WATCH':
       case 'SAFE':
       default: return 'text-icon';
     }
   };
 
+  // Shared idle Motion config for both Electron and Web Orbs so colors never drop and EMERGENCY breathes/blinks cleanly.
+  const getGuardianOrbMotion = (withZeroX = false) => {
+    const xBase = withZeroX ? { x: 0 } : {};
+    if (guardianStatus === 'EMERGENCY') {
+      const fast = statusCloud?.stage === '1m';
+      return {
+        animate: {
+          ...xBase,
+          backgroundColor: ['rgba(153, 27, 27, 0.88)', 'rgba(220, 38, 38, 0.94)', 'rgba(153, 27, 27, 0.88)'],
+          borderColor: ['rgba(254, 202, 202, 0.9)', 'rgba(239, 68, 68, 0.95)', 'rgba(254, 202, 202, 0.9)'],
+          scale: [safeOrbScale, safeOrbScale * (fast ? 1.06 : 1.04), safeOrbScale],
+        },
+        transition: { duration: fast ? 0.75 : 1.25, repeat: Infinity, ease: 'easeInOut' as const },
+      };
+    }
+    if (guardianStatus === 'CRITICAL' || guardianStatus === 'OVERDUE') {
+      return {
+        animate: {
+          ...xBase,
+          backgroundColor: 'rgba(185, 28, 28, 0.84)',
+          borderColor: 'rgba(252, 165, 165, 0.85)',
+          scale: safeOrbScale,
+        },
+        transition: { duration: 0.25, ease: 'easeInOut' as const },
+      };
+    }
+    if (guardianStatus === 'WARNING') {
+      return {
+        animate: {
+          ...xBase,
+          backgroundColor: 'rgba(217, 119, 6, 0.84)',
+          borderColor: 'rgba(253, 224, 71, 0.85)',
+          scale: safeOrbScale,
+        },
+        transition: { duration: 0.25, ease: 'easeInOut' as const },
+      };
+    }
+    return {
+      animate: {
+        ...xBase,
+        backgroundColor: 'var(--color-panel)',
+        borderColor: 'var(--color-card-border)',
+        scale: safeOrbScale,
+      },
+      transition: { duration: 0.25, ease: 'easeInOut' as const },
+    };
+  };
+
   // ─── Electron Desktop Render Path ──────────────────────────
-  const isExtreme = guardianStatus === 'EMERGENCY'; // Strictly active only in [-10m, +10m]
+  const electronIdleMotion = getGuardianOrbMotion(true);
+  const webIdleMotion = getGuardianOrbMotion(false);
 
   const AuthOverlay = (!store.user && !isAuthDismissed) ? (
     <div 
@@ -2045,9 +2174,7 @@ export function FloatingAssistant({
                         borderColor: ['rgba(255, 0, 0, 0.8)', 'rgba(255, 0, 0, 1)', 'rgba(255, 0, 0, 0.8)'],
                         scale: orbScale
                       }
-                    : isExtreme 
-                      ? { backgroundColor: ['rgba(239, 68, 68, 0.1)', 'rgba(239, 68, 68, 0.3)', 'rgba(239, 68, 68, 0.1)'], borderColor: ['rgba(239, 68, 68, 0.4)', 'rgba(239, 68, 68, 0.8)', 'rgba(239, 68, 68, 0.4)'], scale: orbScale } 
-                      : { backgroundColor: 'var(--color-panel)', borderColor: 'var(--color-card-border)', x: 0, scale: orbScale }
+                    : electronIdleMotion.animate
           }
           transition={
             orbVoiceState === 'processing'
@@ -2061,7 +2188,7 @@ export function FloatingAssistant({
                   ? { duration: 1.0, repeat: Infinity, ease: 'easeInOut' }
                   : isViolatingFocus 
                     ? { duration: 0.15, repeat: Infinity, ease: 'linear' }
-                    : { duration: 0.25, ease: 'easeInOut' }
+                    : electronIdleMotion.transition
           }
         >
           {(orbVoiceState === 'processing' || rightHoldCue) && (
@@ -2169,21 +2296,32 @@ export function FloatingAssistant({
           </div>
         )}
 
-        {showCloud && statusCloud && (
-          <StatusCloudBubble
-            cloud={statusCloud}
-            onOpen={openCloud}
-            onDismiss={dismissCloud}
-            onEnter={handleOrbMouseEnter}
-            onLeave={handleOrbMouseLeave}
-            align={electronLayout.panelDir === 'left' ? 'right' : 'left'}
-            style={{
-              bottom: `calc(100% - ${Math.max(0, electronLayout.orbY - 4)}px)`,
-              left: electronLayout.panelDir === 'left' ? undefined : 8,
-              right: electronLayout.panelDir === 'left' ? 8 : undefined,
-            }}
-          />
-        )}
+        {showCloud && statusCloud && (() => {
+          const activeOrbX = callSpot ? callSpot.orbX : electronLayout.orbX;
+          const activeOrbY = callSpot ? callSpot.orbY : electronLayout.orbY;
+          const cloudW = 256;
+          const alignRight = electronLayout.panelDir === 'left' || activeOrbX > windowBounds.width - cloudW;
+          const cloudBelow = activeOrbY < 168;
+          const rawLeft = alignRight ? activeOrbX + ORB_SIZE - cloudW : activeOrbX - 4;
+          const maxLeft = Math.max(windowBounds.width || 276, activeOrbX + ORB_SIZE + 8, cloudW + 8) - cloudW - 4;
+          const clampedLeft = Math.max(4, Math.min(rawLeft, maxLeft));
+          return (
+            <StatusCloudBubble
+              cloud={statusCloud}
+              onOpen={openCloud}
+              onDismiss={dismissCloud}
+              onEnter={handleOrbMouseEnter}
+              onLeave={handleOrbMouseLeave}
+              align={alignRight ? 'right' : 'left'}
+              placement={cloudBelow ? 'below' : 'above'}
+              style={{
+                left: clampedLeft,
+                top: cloudBelow ? activeOrbY + ORB_SIZE + 12 : activeOrbY - 12,
+                transform: cloudBelow ? undefined : 'translateY(-100%)',
+              }}
+            />
+          );
+        })()}
 
         {/* Panel */}
         {isOpen && (
@@ -2459,9 +2597,7 @@ export function FloatingAssistant({
                     borderColor: ['rgba(34, 197, 94, 0.8)', 'rgba(16, 185, 129, 1)', 'rgba(34, 197, 94, 0.8)'],
                     backgroundColor: 'rgba(34, 197, 94, 0.25)',
                   }
-                : isExtreme 
-                  ? { backgroundColor: ['rgba(239, 68, 68, 0.1)', 'rgba(239, 68, 68, 0.3)', 'rgba(239, 68, 68, 0.1)'], borderColor: ['rgba(239, 68, 68, 0.4)', 'rgba(239, 68, 68, 0.8)', 'rgba(239, 68, 68, 0.4)'], scale: orbScale } 
-                  : { backgroundColor: 'var(--color-panel)', borderColor: 'var(--color-card-border)', scale: orbScale }
+                : webIdleMotion.animate
         }
         transition={
           orbVoiceState === 'processing'
@@ -2473,7 +2609,7 @@ export function FloatingAssistant({
               ? { duration: 0.8, repeat: Infinity, ease: 'easeInOut' }
               : orbVoiceState === 'speaking'
                 ? { duration: 1.0, repeat: Infinity, ease: 'easeInOut' }
-                : { duration: 0.25, ease: 'easeInOut' }
+                : webIdleMotion.transition
         }
       >
         {orbVoiceState === 'processing' && (
@@ -2517,8 +2653,10 @@ export function FloatingAssistant({
           onOpen={openCloud}
           onDismiss={dismissCloud}
           align={isLeft ? 'left' : 'right'}
+          placement={isTop ? 'below' : 'above'}
           style={{
-            bottom: ORB_SIZE + 6,
+            bottom: isTop ? undefined : ORB_SIZE + 14,
+            top: isTop ? ORB_SIZE + 14 : undefined,
             left: isLeft ? 0 : undefined,
             right: isLeft ? undefined : 0,
           }}

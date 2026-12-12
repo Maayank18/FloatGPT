@@ -43,7 +43,7 @@ export function autoPlanIntent(prompt: string): 'plan_create' | 'plan_update' | 
   if (!text || text.length > 400) return null;
   if (/^\s*(what|why|how|who|when|where|explain|define)\b/i.test(text)) return null;
   if (UPDATE_PLAN_REGEX.test(text)) return 'plan_update';
-  if (/\b(remind me to|add (?:a |an )?(?:task|meeting)|put .+ on (?:my |the )?plan|schedule (?:a |an )?(?:meeting|call|task))\b/i.test(text)) {
+  if (/\b(remind me(?:\s+(?:in|after)\s+\S+(?:\s+\S+)?)?\s+to|add (?:a |an )?(?:task|meeting)|put .+ on (?:my |the )?plan|schedule (?:a |an )?(?:meeting|call|task)|plan (?:a |an )?(?:meeting|call|task))\b/i.test(text)) {
     return 'plan_create';
   }
   return null;

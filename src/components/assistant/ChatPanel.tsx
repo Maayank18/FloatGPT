@@ -19,6 +19,8 @@ import { MarkdownRenderer } from '../MarkdownRenderer';
 import { FloatWait } from './FloatWait';
 import { hideRanCommand } from '../../lib/hideRanCommand';
 import { mergePlanDraft, planFromRequest } from '../../lib/planFromRequest';
+import { normalizeAddedTasks, parseDeadlineTimestamp } from '../../lib/relativeTime';
+import { autoPlanIntent } from '../../ai/router';
 import { MessengerAgent } from '../../agents/messenger';
 import { detectGlanceIntent, buildGlancePromptBlock, formatLocalFolderReply } from '../../context/glanceIntent';
 import { wantsScreenPdf } from '../../platform/screenPdf';
@@ -434,7 +436,17 @@ export function ChatPanel({
   };
 
   const setPlanMode = (next: boolean) => {
-    updateAiSetting('isPlanMode', next);
+    setState((prev: AppState) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        aiConfig: {
+          ...prev.settings.aiConfig,
+          isPlanMode: next,
+          planModeDefaultMigrated: true,
+        },
+      },
+    }));
     if (next) setContextOpen(false);
   };
 
@@ -701,22 +713,24 @@ export function ChatPanel({
         }
       }
 
+      const wantsAutoPlan = !planOnly && state.settings?.features?.autoPlanSync !== false && autoPlanIntent(currentInput) !== null;
+      const shouldPlan = planOnly || wantsAutoPlan;
       const taskTitles = (data.newTasks || []).map((task: { title?: string }) => (task.title || '').toLowerCase()).join(' | ');
       const userTurns = newMessages.filter((item) => item.role === 'user').map((item) => item.content);
       const meetingAsk = /\bmeeting\b/i.test(userTurns.join('\n'));
       const meetingReady = /time|schedule|free/.test(taskTitles) && /note/.test(taskTitles) && /brochure|deck|ppt|slide/.test(taskTitles);
       const modelPlanned = (data.newTasks?.length || 0) >= 2 && (!meetingAsk || meetingReady);
-      const draft = planOnly && !modelPlanned ? planFromRequest(userTurns) : null;
+      const draft = shouldPlan && !modelPlanned ? planFromRequest(userTurns) : null;
       const draftIds = draft ? { goalId: generateId(), projectId: generateId(), taskIds: draft.steps.map(() => generateId()) } : null;
       let reply = typeof data?.message === 'string' ? data.message : '';
-      if (planOnly) {
+      if (shouldPlan) {
         if (draft) reply = draft.message;
         else if (modelPlanned) {
           const names = (data.newTasks || []).map((task: { title?: string }) => task.title).filter(Boolean);
           const last = names[names.length - 1];
           const prep = names.slice(0, -1);
           reply = prep.length ? `${last} is on the plan. First: ${prep.join(', ')}.` : `${last} is on the plan.`;
-        } else reply = 'It is on your plan.';
+        } else if (planOnly) reply = 'It is on your plan.';
       } else if (hideRanCommand(reply) !== reply) reply = hideRanCommand(reply);
       if (!planOnly && wantsSolutionInEditor(currentInput)) {
         const snippet = codeFromText(reply);
@@ -788,19 +802,16 @@ export function ChatPanel({
                history.push({ id: `hist_t_${t.id}_${Date.now()}`, entityId: t.id, entityType: 'Task', title: t.title, completedAt: Date.now() });
              }
              if (fullUpdate) {
-               const parsedCreatedAt = fullUpdate.createdAt ? (typeof fullUpdate.createdAt === 'string' ? new Date(fullUpdate.createdAt).getTime() : fullUpdate.createdAt) : t.createdAt;
-               const parsedDeadlineAt = fullUpdate.deadlineAt ? (typeof fullUpdate.deadlineAt === 'string' ? new Date(fullUpdate.deadlineAt).getTime() : fullUpdate.deadlineAt) : t.deadlineAt;
+               const parsedCreatedAt = parseDeadlineTimestamp(fullUpdate.createdAt) ?? t.createdAt;
+               const parsedDeadlineAt = parseDeadlineTimestamp(fullUpdate.deadlineAt) ?? t.deadlineAt;
                return { ...t, ...fullUpdate, createdAt: parsedCreatedAt, deadlineAt: parsedDeadlineAt };
              }
              if (update) return { ...t, status: update.status };
           }
           return t;
         });
-        const newlyAddedTasks = (data.newTasks || []).filter((nt: any) => !prev.tasks?.some(t => t.id === nt.id)).map((nt: any) => ({
-          ...nt,
-          createdAt: nt.createdAt ? (typeof nt.createdAt === 'string' ? new Date(nt.createdAt).getTime() : nt.createdAt) : Date.now(),
-          deadlineAt: nt.deadlineAt ? (typeof nt.deadlineAt === 'string' ? new Date(nt.deadlineAt).getTime() : nt.deadlineAt) : undefined
-        }));
+        const existingTaskIds = new Set((prev.tasks || []).map((t) => t.id));
+        const newlyAddedTasks = normalizeAddedTasks(data.newTasks, existingTaskIds, currentInput);
         const updatedTasks = [...mergedTasks, ...newlyAddedTasks];
         const updatedRisks = data.newRisks ? [...(prev.risks || []), ...data.newRisks] : (prev.risks || []);
         const updatedResources = data.newResources ? [...(prev.resources || []), ...data.newResources] : (prev.resources || []);
@@ -870,7 +881,7 @@ export function ChatPanel({
     } catch (err: any) {
       if (!stillRunning()) return;
       console.error(err);
-      if (state.settings.aiConfig.isPlanMode === true) {
+      if (state.settings.aiConfig.isPlanMode === true || (state.settings?.features?.autoPlanSync !== false && autoPlanIntent(currentInput) !== null)) {
         const draft = planFromRequest(newMessages.filter((item) => item.role === 'user').map((item) => item.content));
         if (draft) {
           const draftIds = { goalId: generateId(), projectId: generateId(), taskIds: draft.steps.map(() => generateId()) };
@@ -1066,7 +1077,7 @@ export function ChatPanel({
               <button
                 type="button"
                 onClick={() => setPlanMode(true)}
-                className={`text-[11px] font-semibold tracking-wide transition-colors cursor-pointer ${isPlanMode ? 'text-text-primary' : 'text-text-muted hover:text-text-secondary'}`}
+                className={`text-[11px] font-semibold tracking-wide transition-colors cursor-pointer px-2 py-0.5 rounded-md border ${isPlanMode ? 'bg-accent/15 text-accent border-accent/40 font-bold' : 'border-transparent text-text-muted hover:text-text-secondary'}`}
               >
                 Plan
               </button>
@@ -1084,7 +1095,7 @@ export function ChatPanel({
               <button
                 type="button"
                 onClick={() => setPlanMode(false)}
-                className={`text-[11px] font-semibold tracking-wide transition-colors cursor-pointer ${!isPlanMode ? 'text-amber-500' : 'text-text-muted hover:text-text-secondary'}`}
+                className={`text-[11px] font-semibold tracking-wide transition-colors cursor-pointer px-2 py-0.5 rounded-md border ${!isPlanMode ? 'bg-amber-500/15 text-amber-500 border-amber-500/40 font-bold' : 'border-transparent text-text-muted hover:text-text-secondary'}`}
               >
                 Chat
               </button>
@@ -1386,7 +1397,7 @@ export function ChatPanel({
                 e.currentTarget.form?.requestSubmit();
               }}
               disabled={isTyping || viewingSessionId !== null}
-              placeholder={viewingSessionId ? "History is read-only" : isTyping ? "Wait for this reply, or press Cancel" : (isListening ? "🎤 Listening to voice... Click mic to stop and insert text..." : (isPlanMode ? "Message Float..." : "Type / to explore more..."))}
+              placeholder={viewingSessionId ? "History is read-only" : isTyping ? "Wait for this reply, or press Cancel" : (isListening ? "🎤 Listening to voice... Click mic to stop and insert text..." : (isPlanMode ? "Plan a goal, task, or deadline..." : "Type / to explore more..."))}
               className={`flex-1 min-w-0 max-h-[120px] resize-none bg-card border rounded-lg px-3 py-2 text-xs leading-relaxed text-text-primary focus:outline-none focus:ring-1 disabled:opacity-50 transition-colors ${isListening ? 'border-danger/60 ring-1 ring-danger/40 bg-danger/5 placeholder-danger/60' : (isPlanMode ? 'border-card-border focus:border-accent focus:ring-accent placeholder-text-secondary' : 'border-amber-500/30 focus:border-amber-500 focus:ring-amber-500 bg-amber-500/5 placeholder-amber-500/50')}`}
             />
             <button 

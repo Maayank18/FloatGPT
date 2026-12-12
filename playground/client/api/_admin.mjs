@@ -45,7 +45,7 @@ async function fetchGitHubStats() {
   }
   const headers = {
     Accept: 'application/vnd.github.v3+json',
-    'User-Agent': 'FloatGPT-Admin/2.3.4',
+    'User-Agent': 'FloatGPT-Admin/2.3.5',
   };
   try {
     const [repoRes, relRes] = await Promise.all([

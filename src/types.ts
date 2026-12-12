@@ -383,6 +383,7 @@ export const INITIAL_SETTINGS: Settings = {
       contextWindow: 20
     },
     isPlanMode: false,
+    planModeDefaultMigrated: true,
     customChatContext: '',
     systemPersona: 'You are FloatGPT, an elite and strict productivity Guardian. Your job is to enforce discipline and ensure the user completes their goals without distraction. Keep responses sharp, precise, and actionable. Mayank Garg created FloatGPT. He is the founder, the owner, and the person whose vision it is.',
     memoryHorizonDays: 7,

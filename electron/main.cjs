@@ -891,11 +891,17 @@ ipcMain.handle('electron:open-external', async (_event, url) => {
 ipcMain.on('electron:set-window-position', (_event, payload) => {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   const current = mainWindow.getBounds();
-  const width = Math.max(72, Math.round(Number(payload?.width) || current.width));
-  const height = Math.max(72, Math.round(Number(payload?.height) || current.height));
   const x = Math.round(Number.isFinite(Number(payload?.x)) ? Number(payload.x) : current.x);
   const y = Math.round(Number.isFinite(Number(payload?.y)) ? Number(payload.y) : current.y);
   if (mainWindow.isMaximized()) mainWindow.unmaximize();
+  const hasExplicitSize = payload?.width != null || payload?.height != null;
+  if (!hasExplicitSize) {
+    if (current.x === x && current.y === y) return;
+    mainWindow.setPosition(x, y);
+    return;
+  }
+  const width = Math.max(72, Math.round(Number(payload?.width) || current.width));
+  const height = Math.max(72, Math.round(Number(payload?.height) || current.height));
   if (current.x === x && current.y === y && current.width === width && current.height === height) return;
   mainWindow.setBounds({ x, y, width, height });
 });

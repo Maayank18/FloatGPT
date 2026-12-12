@@ -17,6 +17,27 @@ export const SyncMerger = {
     // Always normalize the incoming payload to ensure no schemas are broken
     const normalizedRemote = normalizeAppState(remotePayload);
 
+    // Partial remote snapshots (e.g. { messages }) must never reset local settings to defaults.
+    if (!remotePayload.settings && localState.settings) {
+      normalizedRemote.settings = normalizeAppState({ settings: localState.settings }).settings;
+    }
+
+    // Preserve local API keys (cloud profile intentionally strips apiKeys: {})
+    // and keep the user's active Plan/Chat mode toggle instead of letting a stale snapshot revert it.
+    const localKeys = localState.settings?.aiConfig?.apiKeys || {};
+    const remoteKeys = normalizedRemote.settings?.aiConfig?.apiKeys || {};
+    const mergedKeys: Record<string, string> = { ...(localKeys as Record<string, string>) };
+    for (const [k, v] of Object.entries(remoteKeys as Record<string, string>)) {
+      if (v) mergedKeys[k] = v;
+    }
+    if (normalizedRemote.settings?.aiConfig) {
+      normalizedRemote.settings.aiConfig.apiKeys = mergedKeys;
+      if (localState.settings?.aiConfig?.planModeDefaultMigrated === true) {
+        normalizedRemote.settings.aiConfig.isPlanMode = localState.settings.aiConfig.isPlanMode === true;
+        normalizedRemote.settings.aiConfig.planModeDefaultMigrated = true;
+      }
+    }
+
     // RULE 1: Never overwrite active local transcripts with remote data.
     // An Orb conversation must never overwrite Playground conversation state and vice versa.
     // When local transcripts are empty (e.g., fresh sign-in after sign-out), restore the account's saved chats.
@@ -31,17 +52,6 @@ export const SyncMerger = {
     // Documents live on this device. A cloud snapshot must not restore a file the user removed.
     normalizedRemote.knowledge = localState.knowledge || [];
     normalizedRemote.dismissedKnowledgeIds = localState.dismissedKnowledgeIds || [];
-
-    // Preserve local API keys (cloud profile intentionally strips apiKeys: {}).
-    const localKeys = localState.settings?.aiConfig?.apiKeys || {};
-    const remoteKeys = normalizedRemote.settings?.aiConfig?.apiKeys || {};
-    const mergedKeys: Record<string, string> = { ...(localKeys as Record<string, string>) };
-    for (const [k, v] of Object.entries(remoteKeys as Record<string, string>)) {
-      if (v) mergedKeys[k] = v;
-    }
-    if (normalizedRemote.settings?.aiConfig) {
-      normalizedRemote.settings.aiConfig.apiKeys = mergedKeys;
-    }
 
     // RULE 3: Preserve local analytics if remote is empty/default
     if (localState.habitProfile?.focusWindow !== 'Unknown' && normalizedRemote.habitProfile?.focusWindow === 'Unknown') {

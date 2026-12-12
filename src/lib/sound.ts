@@ -20,6 +20,9 @@ export function playSoftBeep() {
 
     oscillator.start(audioCtx.currentTime);
     oscillator.stop(audioCtx.currentTime + 0.3);
+    setTimeout(() => {
+      void audioCtx.close().catch(() => {});
+    }, 400);
   } catch (e) {
     console.error('Audio playback failed', e);
   }

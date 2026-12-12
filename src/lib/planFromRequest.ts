@@ -1,5 +1,6 @@
 import type { Goal, Project, Task } from '../types';
 import { breakDown } from './planBreakdown';
+import { parseRelativeDeadline, stripRelativeTimePhrases } from './relativeTime';
 
 export type PlanStep = {
   title: string;
@@ -18,7 +19,7 @@ function coreTitle(title: string): string {
 }
 
 function detailOnly(text: string): boolean {
-  const rest = text
+  const rest = stripRelativeTimePhrases(text)
     .replace(/\b(tomorrow|today|tonight|remotely|remote|online|please|at)\b/gi, '')
     .replace(/\b\d{1,2}(?::\d{2})?\s*(am|pm)\b/gi, '')
     .replace(/[^a-z0-9]+/gi, '');
@@ -35,13 +36,14 @@ function prettyName(name: string): string {
 }
 
 function titleFrom(text: string, remote: boolean): string {
-  const meeting = text.match(/\bmeeting\s+with\s+([a-z0-9][a-z0-9 .'-]{1,60})/i);
+  const stripped = stripRelativeTimePhrases(text);
+  const meeting = stripped.match(/\bmeeting\s+with\s+([a-z0-9][a-z0-9 .'-]{1,100})/i);
   let title = '';
   if (meeting) {
     const name = meeting[1].replace(/\b(tomorrow|today|tonight|remotely|remote|please|plan)\b.*$/i, '').trim();
     title = name ? `Meeting with ${prettyName(name)}` : 'Meeting';
   } else {
-    let cleaned = text
+    let cleaned = stripped
       .replace(/\b(please|can you|could you|i have|i've got|plan it|plan this|plan that)\b/gi, ' ')
       .replace(/\b(tomorrow|today|tonight|remotely|remote)\b/gi, ' ')
       .replace(/\b\d{1,2}(?::\d{2})?\s*(am|pm)\b/gi, ' ')
@@ -55,6 +57,8 @@ function titleFrom(text: string, remote: boolean): string {
 }
 
 function whenFrom(text: string, now: Date): { at?: number; label: string } {
+  const relative = parseRelativeDeadline(text, now);
+  if (relative) return relative;
   const clock = text.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i);
   const tomorrow = /\btomorrow\b/i.test(text);
   const today = /\btoday\b/i.test(text);
